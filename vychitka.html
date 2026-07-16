@@ -1660,7 +1660,7 @@ async function runPublish(){
 
   els.pubGo.disabled = true;
   try{
-    const chapters = []; const mismatches = [];
+    const chapters = []; const mismatches = []; const pubHints = [];
     let bookTitle = titleRu;
     for(const b of blocks){
       if(b.header){   // обёртка — глава без файла (Часть/كتاب), переносим в book.json как есть
@@ -1683,7 +1683,12 @@ async function runPublish(){
         await pubWrite(booksDir, [id, srcLang, file], ar.content);
       } else if(b.srcHandle){
         await pubWrite(booksDir, [id, srcLang, file], "<!-- оригинал главы ещё не выровнен посекторно (паритет правится в вычитке) -->\n");
-        if(transLang) mismatches.push(`${file}: ${srcLang}=${ar.sectors} ${transLang}=${ru.sectors}`);
+        if(transLang){
+          mismatches.push(`${file}: ${srcLang}=${ar.sectors} ${transLang}=${ru.sectors}`);
+          // картинка отдельным абзацем — лишний сектор, и по одному «Δ1» это не понять
+          const hint = window.Contract.parityHint(ar, ru);
+          if(hint) pubHints.push(`${file}: ${hint}`);
+        }
       }
       const t = {}; if(transLang) t[transLang] = title || b.label;
       const chEntry = { file, title: t };
@@ -1747,7 +1752,17 @@ async function runPublish(){
     try{ localStorage.setItem(pubMemKey(), id); }catch{}   // запомнить id для этой статьи
     els.pubModal.hidden = true; pubCtx = null;
     const media = await pubCopyMedia(booksDir, id);   // иллюстрации ![](media/…)
-    toast(`Опубликовано «${id}»: ${chapters.length} глав${media ? `, картинок ${media}` : ""}${mismatches.length ? `; без оригинала (нет паритета): ${mismatches.length}` : ""}. Осталось закоммитить и запушить библиотеку.`);
+    const head = `Опубликовано «${id}»: ${chapters.length} глав${media ? `, картинок ${media}` : ""}`;
+    if(mismatches.length) for(const m of mismatches) console.warn("паритет: " + m);
+    for(const h of pubHints) console.warn("подсказка: " + h);
+    if(pubHints.length){
+      // причина расхождения понятна — говорим её прямо, а не «нет паритета: 1»
+      toast(`${head}. Без оригинала: ${mismatches.length} — ${pubHints[0]}`, true);
+    } else if(mismatches.length){
+      toast(`${head}; без оригинала (нет паритета): ${mismatches.length} — подробности в консоли. Осталось закоммитить и запушить библиотеку.`, true);
+    } else {
+      toast(`${head}. Осталось закоммитить и запушить библиотеку.`);
+    }
   }catch(e){ console.error(e); toast("Ошибка публикации: " + e.message, true); }
   finally{ els.pubGo.disabled = false; }
 }
