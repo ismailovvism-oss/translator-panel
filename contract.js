@@ -81,8 +81,20 @@ function parseBody(body) {
   let pendingPage = null; // страница из маркера — присвоится следующему блоку
   let pendingId = null;   // якорь из маркера — задаст ID следующему сектору
   const flush = () => { if (cur && cur.lines.length) blocks.push(cur); cur = null; };
+  let inFence = false;   // ```…``` — содержимое неприкосновенно, см. ниже
   for (const raw of main) {
     const l = raw.replace(/\s+$/, '');
+    /* Внутри ограды строка идёт как есть: там пустая строка, «---» и «## …» — это
+       ASCII-схема или формальная запись, а не разделитель блока и не заголовок.
+       Без этого блок формул разорвался бы на два сектора и сбил посекторную парность. */
+    if (/^\s*```/.test(l)) {
+      inFence = !inFence;
+      if (!cur) { cur = { kind: 'text', lines: [], id: pendingId }; pendingId = null; }
+      if (pendingPage != null && cur.page == null) { cur.page = pendingPage; pendingPage = null; }
+      cur.lines.push(l);
+      continue;
+    }
+    if (inFence) { if (cur) cur.lines.push(l); continue; }
     if (l.trim() === '' || l.trim() === '---') { flush(); continue; }
     const pm = l.trim().match(PAGE_RE);
     if (pm) { pendingPage = parseInt(toWesternDigits(pm[1]), 10); continue; }
@@ -90,6 +102,8 @@ function parseBody(body) {
     // сохраняем его, чтобы цитаты ar/ru парились по этому ID, а не по перенумерации
     const sm = l.trim().match(SECTOR_RE);
     if (sm) { flush(); pendingId = sm[1].toLowerCase(); continue; }
+    // Отметка вычитки служебная: в опубликованный текст не попадает.
+    if (/^<!--\s*vychitka-reviewed\s+s\d+\s+[a-f0-9]+\s*-->$/.test(l.trim())) { flush(); continue; }
     const hm = l.match(/^(#{1,6})\s+(.*)$/);
     // Заголовок — самостоятельный, тут же закрытый блок. Сектором он НЕ становится
     // (см. convert): прицепляется к следующему текст-сектору как часть того же sNNN,
@@ -178,7 +192,14 @@ function convert(body, { dropArabic = false, label = '' } = {}) {
     }
     const page = (b.page != null) ? b.page : pendingPage;
     pendingPage = null;
-    sectors.push({ page, parts: [...pendingHeads, renderTextLines(b)], id: b.id || null });
+    const parts = [...pendingHeads, renderTextLines(b)];
+    const previous = sectors[sectors.length - 1];
+    // Части одной закреплённой пары остаются одним сектором. При экспорте
+    // суффиксы назначаются заново, поэтому заголовки не создают дубликаты ID.
+    if (b.id && previous && previous.id === b.id) {
+      if (page != null) parts[0].unshift(`<!-- p${page} -->`);
+      previous.parts.push(...parts);
+    } else sectors.push({ page, parts, id: b.id || null });
     pendingHeads = [];
   }
   // заголовки без последующего текста — доп. части последнего сектора (не новый сектор)

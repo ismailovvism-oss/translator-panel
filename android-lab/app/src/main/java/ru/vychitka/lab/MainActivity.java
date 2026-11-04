@@ -1,0 +1,558 @@
+package ru.vychitka.lab;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.Locale;
+
+/** Native paragraph editor; the shared core supplies documents and proofreading tools. */
+public class MainActivity extends Activity {
+    static final int PAPER = 0xfffffdf8, INK = 0xff23211c, MUTED = 0xff6b665c;
+    static final int LINE = 0xffddd6c8, ACCENT = 0xff6b4f2b, SELECTED = 0xffefe7d4;
+    static final int[] PALETTE = {INK, 0xff245774, 0xff684148, 0xff365e4a};
+    static final String SAMPLE_AR = "هٰذَا نَصٌّ تَجْرِيبِيٌّ لِلْقِرَاءَةِ وَالتَّرْجَمَةِ. يُمْكِنُكَ أَنْ تَضَعَ هُنَا فِقْرَةً مِنَ النَّصِّ الَّذِي تَعْمَلُ عَلَيْهِ، ثُمَّ تَكْتُبَ تَرْجَمَتَهَا.";
+    static final String SAMPLE_RU = "Это пробный текст для чтения и перевода. Здесь можно разместить абзац из текста, над которым вы работаете, а затем написать его перевод.";
+
+    SharedPreferences prefs;
+    EditText russian, sourceEditor;
+    TextView arabic, caption, title;
+    ScrollView arabicScroll, settings;
+    FrameLayout body, page, footer;
+    LinearLayout root, workspace, controls;
+    Button bottomHold, leftHold, rightHold, lock, sourceButton, settingsButton, done;
+    boolean held, locked, starting = true;
+    String panel = "editor";
+    int ruOpacity, arOpacity, ruSize, arSize, zone, zoneSize, arFont, ruFont, arColor, ruColor;
+    int ruStart, ruEnd, ruScroll, arScroll;
+    Typeface naskh, amiri;
+    boolean saveFailed;
+    android.window.OnBackInvokedCallback panelBack;
+    BookController books;
+
+    @Override public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("editor-v1", MODE_PRIVATE);
+        ruOpacity = prefs.getInt("ruOpacity", 12);
+        arOpacity = prefs.getInt("arOpacity", 100);
+        ruSize = prefs.getInt("ruSize", 20);
+        arSize = prefs.getInt("arSize", 27);
+        zone = prefs.getInt("zone", 0);
+        zoneSize = prefs.getInt("zoneSize", 56);
+        arFont = prefs.getInt("arFont", 0);
+        ruFont = prefs.getInt("ruFont", 0);
+        arColor = prefs.getInt("arColor", 1);
+        ruColor = prefs.getInt("ruColor", 0);
+        locked = prefs.getBoolean("locked", false);
+        naskh = Typeface.createFromAsset(getAssets(), "NotoNaskhArabic-Regular.ttf");
+        amiri = Typeface.createFromAsset(getAssets(), "Amiri-Regular.ttf");
+        buildScreen();
+        russian.setText(prefs.getString("russian", SAMPLE_RU));
+        sourceEditor.setText(prefs.getString("arabic", SAMPLE_AR));
+        arabic.setText(sourceEditor.getText().toString());
+        ruStart = clamp(prefs.getInt("ruStart", 0), russian.length());
+        ruEnd = clamp(prefs.getInt("ruEnd", ruStart), russian.length());
+        russian.setSelection(Math.min(ruStart, ruEnd), Math.max(ruStart, ruEnd));
+        ruScroll = prefs.getInt("ruScroll", 0);
+        arScroll = prefs.getInt("arScroll", 0);
+        russian.addTextChangedListener(watcher(() -> {
+            if (books != null && books.active) books.edited(); else save(false);
+        }));
+        sourceEditor.addTextChangedListener(watcher(() -> {
+            arabic.setText(sourceEditor.getText().toString());
+            save(false);
+        }));
+        applyAppearance();
+        applyZone();
+        starting = false;
+        russian.requestFocus();
+        russian.post(() -> {
+            russian.scrollTo(0, ruScroll);
+            arabicScroll.scrollTo(0, arScroll);
+        });
+        books = new BookController(this);
+    }
+
+    private int clamp(int value, int length) { return Math.max(0, Math.min(value, length)); }
+    int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+
+    @SuppressLint("ClickableViewAccessibility") // Read-only overlay consumes touches; it has no click action.
+    private void buildScreen() {
+        root = column();
+        root.setBackgroundColor(PAPER);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                root.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard));
+                return insets;
+            });
+        }
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().getInsetsController().setSystemBarsAppearance(
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        }
+
+        LinearLayout header = row();
+        header.setPadding(dp(14), 0, dp(8), 0);
+        title = label("Вычитка", 20, INK);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
+        sourceButton = button("Оригинал", "Оригинал или разделы книги", () -> {
+            if (books != null && books.active) books.chapters(); else showPanel("source");
+        });
+        settingsButton = button("Меню", "Меню вычитки", () -> {
+            if (books != null) books.menu(); else showPanel("settings");
+        });
+        header.addView(sourceButton);
+        header.addView(settingsButton);
+        root.addView(header);
+        root.addView(rule(), new LinearLayout.LayoutParams(-1, dp(1)));
+
+        caption = label("", 12, MUTED);
+        caption.setSingleLine(true);
+        caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        caption.setPadding(dp(16), 0, dp(8), 0);
+        root.addView(caption, new LinearLayout.LayoutParams(-1, dp(30)));
+        body = new FrameLayout(this);
+        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+        workspace = row();
+        body.addView(workspace, match());
+        leftHold = holdButton("А\nР", "Удерживайте для показа оригинала слева");
+        rightHold = holdButton("А\nР", "Удерживайте для показа оригинала справа");
+        workspace.addView(leftHold, new LinearLayout.LayoutParams(dp(48), -1));
+        page = new FrameLayout(this);
+        workspace.addView(page, new LinearLayout.LayoutParams(0, -1, 1));
+        workspace.addView(rightHold, new LinearLayout.LayoutParams(dp(48), -1));
+
+        russian = editor(false);
+        russian.setId(View.generateViewId());
+        russian.setHint("Пишите русский перевод…");
+        russian.setContentDescription("Русский перевод");
+        page.addView(russian, match());
+
+        arabicScroll = new ScrollView(this);
+        arabicScroll.setFocusable(false);
+        arabicScroll.setFillViewport(true);
+        arabicScroll.setClipToPadding(false);
+        arabicScroll.setVisibility(View.INVISIBLE);
+        arabic = label("", 27, PALETTE[1]);
+        arabic.setGravity(Gravity.TOP | Gravity.START);
+        arabic.setTextDirection(View.TEXT_DIRECTION_RTL);
+        arabic.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        arabic.setPadding(dp(18), dp(8), dp(18), dp(24));
+        arabic.setIncludeFontPadding(true);
+        arabic.setLetterSpacing(0);
+        arabic.setFocusable(false);
+        // Consume touches above the editor: a hidden Russian caret must not jump.
+        arabic.setOnTouchListener((v, event) -> true);
+        arabicScroll.addView(arabic, new ScrollView.LayoutParams(-1, -2));
+        page.addView(arabicScroll, match());
+
+        sourceEditor = editor(true);
+        sourceEditor.setId(View.generateViewId());
+        sourceEditor.setHint("Вставьте арабский оригинал…");
+        sourceEditor.setContentDescription("Редактор арабского оригинала");
+        sourceEditor.setBackgroundColor(PAPER);
+        sourceEditor.setVisibility(View.GONE);
+        body.addView(sourceEditor, match());
+
+        footer = new FrameLayout(this);
+        footer.setPadding(dp(8), dp(4), dp(8), dp(4));
+        root.addView(footer, new LinearLayout.LayoutParams(-1, dp(64)));
+        controls = row();
+        footer.addView(controls, match());
+        bottomHold = holdButton("Удерживай: оригинал", "Удерживайте для показа оригинала");
+        controls.addView(bottomHold, new LinearLayout.LayoutParams(0, -1, 1));
+        lock = button("", "Закрепить оригинал", () -> {
+            locked = !locked;
+            renderPeek();
+            save(false);
+        });
+        LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(dp(56), -1);
+        lockParams.leftMargin = dp(6);
+        controls.addView(lock, lockParams);
+        done = button("К переводу", "Вернуться к переводу", () -> {
+            if (books != null && books.toolsVisible) books.closeTools(); else showPanel("editor");
+        });
+        done.setVisibility(View.GONE);
+        footer.addView(done, match());
+    }
+
+    private EditText editor(boolean rtl) {
+        EditText edit = new EditText(this);
+        edit.setGravity(Gravity.TOP | Gravity.START);
+        edit.setTextDirection(rtl ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
+        edit.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        edit.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        edit.setTextLocales(new android.os.LocaleList(new Locale(rtl ? "ar" : "ru")));
+        edit.setPadding(dp(18), dp(8), dp(18), dp(24));
+        edit.setBackgroundColor(Color.TRANSPARENT);
+        edit.setIncludeFontPadding(true);
+        edit.setLetterSpacing(0);
+        edit.setHorizontallyScrolling(false);
+        edit.setVerticalScrollBarEnabled(true);
+        edit.setSaveEnabled(false); // Exact strings and cursor are restored from our local draft.
+        return edit;
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // Accessible click toggles lock; pointer release must only end the hold.
+    private Button holdButton(String text, String description) {
+        Button b = button(text, description, () -> {
+            // TalkBack/keyboard activation has no sustained pointer; use a toggle.
+            locked = !locked;
+            renderPeek();
+            save(false);
+        });
+        b.setBackground(surface(SELECTED));
+        b.setOnTouchListener(new View.OnTouchListener() {
+            int activePointer = -1;
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        activePointer = event.getPointerId(0);
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                        held = true;
+                        v.setPressed(true);
+                        renderPeek();
+                        return true;
+                    case MotionEvent.ACTION_POINTER_UP:
+                        if (event.getPointerId(event.getActionIndex()) != activePointer) return true;
+                        // The finger that started the peek has been released.
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        activePointer = -1;
+                        held = false;
+                        v.setPressed(false);
+                        renderPeek();
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+        return b;
+    }
+
+    void renderPeek() {
+        boolean visible = (held || locked) && panel.equals("editor");
+        arabicScroll.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+        arabic.setAlpha(arOpacity / 100f);
+        russian.setAlpha(visible ? ruOpacity / 100f : 1f);
+        android.graphics.drawable.Drawable lockIcon = getDrawable(locked ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open);
+        lockIcon.setBounds(0, 0, dp(24), dp(24));
+        lock.setCompoundDrawables(lockIcon, null, null, null);
+        lock.setPadding(dp(16), dp(6), dp(16), dp(6));
+        lock.setContentDescription(locked ? "Открепить оригинал" : "Закрепить оригинал");
+        lock.setBackground(surface(locked ? SELECTED : PAPER));
+        if (panel.equals("source")) caption.setText("Вставьте свой арабский текст");
+        else if (panel.equals("settings")) caption.setText("Видимость, шрифты и зона удержания");
+        else caption.setText(saveFailed ? "Не удалось сохранить · скопируйте текст"
+            : visible ? "Оригинал виден · пишем перевод"
+            : "Перевод · автосохранение на телефоне");
+        if (books != null) books.decorate();
+    }
+
+    void applyAppearance() {
+        russian.setTextSize(ruSize);
+        russian.setTypeface(ruFont == 0 ? Typeface.SERIF : Typeface.SANS_SERIF);
+        russian.setTextColor(PALETTE[ruColor]);
+        russian.setLineSpacing(0, 1.4f);
+        for (TextView v : new TextView[]{arabic, sourceEditor}) {
+            v.setTypeface(arFont == 0 ? naskh : amiri);
+            v.setTextSize(arSize);
+            v.setTextColor(PALETTE[arColor]);
+            v.setLineSpacing(0, 1.5f);
+        }
+        renderPeek();
+    }
+
+    void applyZone() {
+        held = false;
+        leftHold.setVisibility(zone == 1 ? View.VISIBLE : View.GONE);
+        rightHold.setVisibility(zone == 2 ? View.VISIBLE : View.GONE);
+        leftHold.getLayoutParams().width = dp(zoneSize);
+        rightHold.getLayoutParams().width = dp(zoneSize);
+        // Footer keeps its geometry even when the hold zone moves to a side.
+        bottomHold.setVisibility(zone == 0 ? View.VISIBLE : View.INVISIBLE);
+        footer.getLayoutParams().height = dp(zone == 0 ? zoneSize + 8 : 64);
+        workspace.requestLayout();
+        footer.requestLayout();
+        renderPeek();
+    }
+
+    void showPanel(String next) {
+        if (books != null) books.clearList();
+        held = false;
+        if (panel.equals("editor")) {
+            ruStart = russian.getSelectionStart();
+            ruEnd = russian.getSelectionEnd();
+            ruScroll = russian.getScrollY();
+            arScroll = arabicScroll.getScrollY();
+        }
+        panel = next;
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (panelBack != null) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(panelBack);
+            panelBack = null;
+            if (!next.equals("editor")) {
+                panelBack = () -> { if (books != null && books.toolsVisible) books.closeTools(); else showPanel("editor"); };
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, panelBack);
+            }
+        }
+        if (settings != null) { body.removeView(settings); settings = null; }
+        sourceEditor.setVisibility(next.equals("source") ? View.VISIBLE : View.GONE);
+        controls.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);
+        done.setVisibility(next.equals("editor") ? View.GONE : View.VISIBLE);
+        title.setText(next.equals("settings") ? "Настройки" : next.equals("source") ? "Оригинал" : "Вычитка");
+        sourceButton.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);
+        settingsButton.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);
+        if (next.equals("settings")) buildSettings();
+        else if (next.equals("source")) keepKeyboard(sourceEditor);
+        else {
+            russian.requestFocus();
+            russian.setSelection(clamp(Math.min(ruStart, ruEnd), russian.length()),
+                clamp(Math.max(ruStart, ruEnd), russian.length()));
+            keepKeyboard(russian);
+            russian.post(() -> russian.scrollTo(0, ruScroll));
+            arabicScroll.post(() -> arabicScroll.scrollTo(0, arScroll));
+        }
+        renderPeek();
+        save(false);
+    }
+
+    private interface Change { void set(int value); }
+
+    private void buildSettings() {
+        settings = new ScrollView(this);
+        settings.setBackgroundColor(PAPER);
+        settings.setFocusable(false);
+        LinearLayout list = column();
+        list.setPadding(dp(16), dp(4), dp(16), dp(16));
+        settings.addView(list);
+        body.addView(settings, match());
+        section(list, "Когда виден оригинал");
+        slider(list, "Видимость русского", ruOpacity, 0, 100, "%", v -> { ruOpacity = v; renderPeek(); });
+        slider(list, "Видимость арабского", arOpacity, 0, 100, "%", v -> { arOpacity = v; renderPeek(); });
+        section(list, "Зона удержания");
+        choices(list, new String[]{"Внизу", "Слева", "Справа"}, zone, v -> { zone = v; applyZone(); });
+        slider(list, "Размер зоны", zoneSize, 48, 88, "", v -> { zoneSize = v; applyZone(); });
+        section(list, "Арабский текст");
+        slider(list, "Размер арабского", arSize, 20, 40, "", v -> { arSize = v; applyAppearance(); });
+        choices(list, new String[]{"Насх", "Амири"}, arFont, v -> { arFont = v; applyAppearance(); });
+        choices(list, new String[]{"Чёрный", "Синий", "Вишня", "Зелёный"}, arColor,
+            v -> { arColor = v; applyAppearance(); });
+        section(list, "Русский текст");
+        slider(list, "Размер русского", ruSize, 16, 32, "", v -> { ruSize = v; applyAppearance(); });
+        choices(list, new String[]{"Книжный", "Простой"}, ruFont, v -> { ruFont = v; applyAppearance(); });
+        choices(list, new String[]{"Чёрный", "Синий", "Вишня", "Зелёный"}, ruColor,
+            v -> { ruColor = v; applyAppearance(); });
+        section(list, "Текст для опыта");
+        Button copy = button("Скопировать перевод", "Скопировать весь русский перевод", () -> {
+            ClipboardManager cb = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cb.setPrimaryClip(ClipData.newPlainText("Перевод", russian.getText().toString()));
+            Toast.makeText(this, "Перевод скопирован", Toast.LENGTH_SHORT).show();
+        });
+        list.addView(copy, new LinearLayout.LayoutParams(-1, dp(48)));
+        TextView note = label("Опыт 0.1 · одна пара абзацев\nТексты хранятся только в этом приложении. Книги и синхронизацию добавим позже.", 13, MUTED);
+        note.setPadding(0, dp(14), 0, dp(8));
+        list.addView(note);
+    }
+
+    private void section(LinearLayout list, String text) {
+        TextView heading = label(text, 16, INK);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setPadding(0, dp(14), 0, dp(8));
+        list.addView(heading);
+    }
+
+    private void slider(LinearLayout list, String name, int value, int min, int max, String unit, Change change) {
+        TextView valueLabel = label(name + " · " + value + unit, 14, MUTED);
+        list.addView(valueLabel);
+        SeekBar seek = new SeekBar(this);
+        seek.setMax(max - min);
+        seek.setProgress(value - min);
+        seek.setContentDescription(name);
+        seek.setFocusableInTouchMode(false);
+        list.addView(seek, new LinearLayout.LayoutParams(-1, dp(48)));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                int n = progress + min;
+                valueLabel.setText(String.format(new Locale("ru"), "%s · %d%s", name, n, unit));
+                change.set(n);
+                save(false);
+            }
+            public void onStartTrackingTouch(SeekBar bar) { }
+            public void onStopTrackingTouch(SeekBar bar) { }
+        });
+    }
+
+    private void choices(LinearLayout list, String[] names, int selected, Change change) {
+        // Two columns keep Russian labels legible on small phones and at large font scales.
+        Button[] buttons = new Button[names.length];
+        LinearLayout line = null;
+        for (int i = 0; i < names.length; i++) {
+            if (i % 2 == 0) {
+                line = row();
+                list.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            }
+            final int index = i;
+            Button b = button(names[i], names[i], () -> {
+                change.set(index);
+                for (int j = 0; j < buttons.length; j++) {
+                    buttons[j].setBackground(surface(j == index ? SELECTED : PAPER));
+                    buttons[j].setSelected(j == index);
+                }
+                save(false);
+            });
+            b.setBackground(surface(i == selected ? SELECTED : PAPER));
+            b.setSelected(i == selected);
+            buttons[i] = b;
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            p.setMargins(0, dp(3), dp(6), dp(3));
+            line.addView(b, p);
+        }
+    }
+
+    void keepKeyboard(EditText target) {
+        target.requestFocus();
+        target.post(() -> {
+            if (!hasWindowFocus()) return;
+            if (Build.VERSION.SDK_INT >= 30 && target.getWindowInsetsController() != null)
+                target.getWindowInsetsController().show(WindowInsets.Type.ime());
+            else ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                .showSoftInput(target, InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && russian != null && (books == null || !books.toolsVisible)) keepKeyboard(panel.equals("source") ? sourceEditor : russian);
+        if (!hasFocus && russian != null) { held = false; renderPeek(); }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // A recreated Activity can reuse an already focused window and receive no new
+        // window-focus transition. Request input on entry as well as on focus changes.
+        if (russian != null && (books == null || !books.toolsVisible)) root.post(() -> keepKeyboard(panel.equals("source") ? sourceEditor : russian));
+    }
+
+    @SuppressLint("GestureBackNavigation") // Legacy API 26–32 only; API 33+ uses panelBack above.
+    @Override public void onBackPressed() {
+        if (books != null && books.toolsVisible) books.closeTools();
+        else if (!panel.equals("editor")) showPanel("editor");
+        else super.onBackPressed();
+    }
+
+    @Override protected void onPause() {
+        held = false;
+        renderPeek();
+        save(true);
+        if (books != null) books.pause();
+        super.onPause();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CoreHost.PICK && books != null) books.core.activityResult(resultCode,data);
+    }
+
+    @Override protected void onDestroy() {
+        if (books != null) books.destroy();
+        super.onDestroy();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        save(true);
+        super.onSaveInstanceState(outState);
+    }
+
+    void save(boolean flush) {
+        if (starting) return;
+        SharedPreferences.Editor e = prefs.edit();
+        if (books == null || !books.active) e.putString("russian", russian.getText().toString())
+            .putString("arabic", sourceEditor.getText().toString())
+            .putInt("ruStart", russian.getSelectionStart()).putInt("ruEnd", russian.getSelectionEnd())
+            .putInt("ruScroll", russian.getScrollY()).putInt("arScroll", arabicScroll.getScrollY());
+        e.putInt("ruOpacity", ruOpacity).putInt("arOpacity", arOpacity)
+            .putInt("ruSize", ruSize).putInt("arSize", arSize)
+            .putInt("zone", zone).putInt("zoneSize", zoneSize)
+            .putInt("arFont", arFont).putInt("ruFont", ruFont)
+            .putInt("arColor", arColor).putInt("ruColor", ruColor).putBoolean("locked", locked);
+        if (flush) { saveFailed = !e.commit(); if (saveFailed) renderPeek(); }
+        else e.apply();
+    }
+
+    private TextWatcher watcher(Runnable changed) {
+        return new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            public void afterTextChanged(Editable e) { changed.run(); }
+        };
+    }
+
+    LinearLayout column() {
+        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); return v;
+    }
+    LinearLayout row() {
+        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.HORIZONTAL);
+        v.setGravity(Gravity.CENTER_VERTICAL); return v;
+    }
+    FrameLayout.LayoutParams match() { return new FrameLayout.LayoutParams(-1, -1); }
+    private View rule() { View v = new View(this); v.setBackgroundColor(LINE); return v; }
+    TextView label(String text, int size, int color) {
+        TextView t = new TextView(this); t.setText(text); t.setTextSize(size); t.setTextColor(color);
+        t.setGravity(Gravity.CENTER_VERTICAL); return t;
+    }
+    private GradientDrawable surface(int color) {
+        GradientDrawable d = new GradientDrawable(); d.setColor(color);
+        d.setCornerRadius(dp(8)); d.setStroke(dp(1), LINE); return d;
+    }
+    Button button(String text, String description, Runnable action) {
+        Button b = new Button(this); b.setText(text); b.setContentDescription(description);
+        b.setTextSize(13); b.setTextColor(ACCENT); b.setAllCaps(false);
+        b.setMinHeight(dp(48)); b.setMinimumHeight(dp(48)); b.setMinWidth(0); b.setMinimumWidth(0);
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
+        b.setBackgroundTintList(null); b.setBackground(surface(PAPER)); b.setStateListAnimator(null);
+        b.setFocusableInTouchMode(false);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+}

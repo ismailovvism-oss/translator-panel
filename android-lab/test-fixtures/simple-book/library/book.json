@@ -1,0 +1,22 @@
+{
+  "bookId": "android-fixture",
+  "languages": [
+    "ar",
+    "ru"
+  ],
+  "rtl": [
+    "ar"
+  ],
+  "title": {
+    "ru": "Пробная книга"
+  },
+  "chapters": [
+    {
+      "file": "01.md",
+      "title": {
+        "ru": "Пробная глава"
+      },
+      "status": "draft"
+    }
+  ]
+}

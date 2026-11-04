@@ -1,0 +1,16 @@
+@font-face{font-family:AndroidNaskh;src:url('NotoNaskhArabic-Regular.ttf')}
+:root{--ar:AndroidNaskh,serif}
+@media(max-width:820px){
+  .topbar .btn,.mini-btn,.ui-menu summary{min-height:40px}
+  #workbench,#workbench.wide{inset:4px;width:calc(100% - 8px);height:calc(100% - 8px);max-height:none}
+  #workbenchContent{padding:12px}
+  dialog{max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto}
+  .ui-menu .menu-content{max-height:65dvh;overflow:auto}
+  input,select,textarea{font-size:16px}
+  .pair-row{overflow-wrap:anywhere}
+  /* The shared engine appends its own style later; these are Android overrides. */
+  #workbench .btn{min-height:44px;font-size:14px!important}
+  #workbench input,#workbench textarea,#workbench select{font-size:16px!important}
+  #workbench .work-preview{max-height:110px;font-size:16px!important}
+  #workbench .work-preview[dir=rtl]{font-size:22px!important;letter-spacing:normal}
+}
