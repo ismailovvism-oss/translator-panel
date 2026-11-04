@@ -48,10 +48,12 @@ final class BookSmoke {
             String root=t.getTargetContext().getContentResolver().getPersistedUriPermissions().get(0).getUri().toString();
             JSONObject source=handle(root,"source/01.md"),translation=handle(root,"translation/01.md");
             String original=read(files,source),before=read(files,translation);
-            t.pointer(t.a.bottomHold,android.view.MotionEvent.ACTION_DOWN);
+            t.pointer(t.a.books.original,android.view.MotionEvent.ACTION_DOWN);
             t.checkKeyboard("book original hold");
             t.main(()->t.check(t.a.arabic.getText().toString().equals(first.optString("source")),"Correct paired original in native layer"));
-            t.pointer(t.a.bottomHold,android.view.MotionEvent.ACTION_UP);
+            SystemClock.sleep(MainActivity.TAP_MS+150);
+            t.pointer(t.a.books.original,android.view.MotionEvent.ACTION_UP);
+            t.main(()->t.check(!t.a.locked,"A hold does not pin the original"));
             String edited="Первый русский абзац. Исправлена фраза — الْحَمْدُ لِلَّهِ.";
             t.main(()->{t.a.russian.setText(edited);t.a.russian.setSelection(edited.length());});
             settle();
@@ -105,12 +107,21 @@ final class BookSmoke {
             // An unrelated editor writes through SAF, bypassing this adapter's baseline.
             Uri tree=Uri.parse(root);
             Uri file=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree)+"/translation/01.md");
-            String external=saved+"\nВнешняя правка.\n";
+            // Another paragraph changed outside: merged with the phone's edit, nothing lost.
+            String outside=read(files,translation).replace("Последний абзац.","Последний абзац, правка извне.");
+            try(java.io.OutputStream out=t.getTargetContext().getContentResolver().openOutputStream(file,"rwt")){out.write(outside.getBytes(StandardCharsets.UTF_8));}
+            JSONObject merged=call("save",new JSONObject());
+            String both=read(files,translation);
+            t.check(!merged.getBoolean("dirty")&&both.contains("Последний абзац, правка извне.")&&both.contains("Ещё одна правка."),"Edit of another paragraph merges on save: "+both);
+            // The same paragraph changed outside: the save stops and nothing is overwritten.
+            t.main(()->t.a.russian.append(" И ещё."));settle();
+            String external=both.replaceFirst("(?m)^Первый русский абзац\\..*$","Внешняя правка первого абзаца.");
+            t.check(!external.equals(both),"Conflicting external text prepared");
             try(java.io.OutputStream out=t.getTargetContext().getContentResolver().openOutputStream(file,"rwt")){out.write(external.getBytes(StandardCharsets.UTF_8));}
             JSONObject conflict=call("save",new JSONObject());
-            t.check(conflict.getBoolean("dirty"),"External change blocks save");
+            t.check(conflict.getBoolean("dirty"),"External change of the same paragraph blocks save");
             t.check(read(files,translation).equals(external),"External file never overwritten on conflict");
-            t.check(js("Object.values(notebook.data.docs).some(d=>d.text.includes('Ещё одна правка.'))").equals("true"),"Unsaved text retained in history draft on conflict");
+            t.check(js("Object.values(notebook.data.docs).some(d=>d.text.includes('И ещё.'))").equals("true"),"Unsaved text retained in history draft on conflict");
             JSONObject recovery=BookController.obj("workspace",t.a.books.state.optString("workspace"),"label","01","key",first.optString("key"),
                 "before","A stale baseline","text","Конфликтный черновик телефона");
             t.getTargetContext().getSharedPreferences("editor-v1",0).edit().putString("nativePending",recovery.toString()).commit();

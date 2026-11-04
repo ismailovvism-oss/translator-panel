@@ -115,8 +115,14 @@ public class EditorSmoke extends Instrumentation {
                 View zone = side == 1 ? a.leftHold : a.rightHold;
                 pointer(zone, MotionEvent.ACTION_DOWN);
                 main(() -> check(a.held && a.russian.hasFocus(), "Side zone hold with Russian focus"));
+                SystemClock.sleep(MainActivity.TAP_MS + 150);
                 pointer(zone, MotionEvent.ACTION_UP);
+                main(() -> check(!a.locked, "A hold on the strip does not pin"));
                 checkKeyboard("side zone");
+                tap(zone);
+                main(() -> check(a.locked && a.arabicScroll.getVisibility() == View.VISIBLE, "A tap on the strip pins the original"));
+                tap(zone);
+                main(() -> check(!a.locked, "A second tap unpins it"));
             }
             main(() -> {
                 a.zone = 0; a.applyZone();

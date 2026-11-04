@@ -52,7 +52,8 @@ final class FlowSmoke {
             if(insets==null||!insets.isVisible(WindowInsets.Type.ime())||insets.getInsets(WindowInsets.Type.ime()).bottom<t.a.dp(100))add("keyboard hidden");
             if(!t.a.russian.hasFocus())add("editor lost focus");
             if(!t.a.russian.isEnabled())add("editor disabled");
-            if(t.a.russian.getVisibility()!=View.VISIBLE||t.a.russian.getAlpha()<1f)add("editor not fully visible");
+            // Dimming is intended only while the original is shown (held or pinned).
+            if(t.a.russian.getVisibility()!=View.VISIBLE||t.a.russian.getAlpha()<1f&&!t.a.held&&!t.a.locked)add("editor not fully visible");
             int[] now=geometry();if(!Arrays.equals(now,geometry))add("editor moved "+Arrays.toString(geometry)+" -> "+Arrays.toString(now));
             texts.add(t.a.russian.getText().toString());
         }
@@ -95,6 +96,42 @@ final class FlowSmoke {
             h.asyncJs("for(const k of Object.keys(localStorage))if(/^(vychitka\\.notebook\\.v1|android\\.focus):github:fixture/.test(k))localStorage.removeItem(k);await connectGitHub('fixture','book','main','android-offline-fixture')");
             h.apply(h.call("native",new JSONObject()));t.waitKeyboard();h.settle();
             t.check(text().equals("Первый абзац."),"GitHub book opens on the first paragraph: "+text());
+            // Compact layout: no bottom row in a book; the original is held by the arrows.
+            t.main(()->{
+                t.check(t.a.footer.getVisibility()==View.GONE,"No bottom row in a book");
+                t.check(t.a.books.original.getVisibility()==View.VISIBLE&&t.a.books.original.getParent()==t.a.books.nav,"Original button by the arrows");
+                t.check(t.a.caption.getParent()==t.a.heading,"Paragraph line inside the header");
+                t.check(t.a.sourceButton.getText().length()==0&&t.a.sourceButton.getWidth()<=t.a.dp(48),"Sections as a compact icon");
+            });
+            smooth("hold original by the arrows",()->{
+                t.pointer(t.a.books.original,android.view.MotionEvent.ACTION_DOWN);
+                t.main(()->t.check(t.a.arabicScroll.getVisibility()==View.VISIBLE&&t.a.russian.hasFocus(),"Original shown while held, input stays"));
+                SystemClock.sleep(MainActivity.TAP_MS+150);
+                t.pointer(t.a.books.original,android.view.MotionEvent.ACTION_UP);
+            });
+            t.main(()->t.check(!t.a.locked&&t.a.arabicScroll.getVisibility()==View.INVISIBLE,"Release after a hold hides it"));
+            smooth("tap pins original",()->t.tap(t.a.books.original));
+            t.main(()->t.check(t.a.locked&&t.a.arabicScroll.getVisibility()==View.VISIBLE&&t.a.caption.getText().toString().contains("оригинал закреплён"),"Tap pins the original: "+t.a.caption.getText()));
+            t.screenshot("layout-pinned");
+            smooth("tap unpins original",()->t.tap(t.a.books.original));
+            t.main(()->t.check(!t.a.locked&&t.a.arabicScroll.getVisibility()==View.INVISIBLE,"Second tap unpins"));
+            // Header as the hold zone (setting «Заголовок»): hold peeks, double tap pins.
+            t.main(()->{t.a.zone=3;t.a.applyZone();});
+            t.main(()->t.check(t.a.books.original.getVisibility()==View.GONE&&t.a.footer.getVisibility()==View.GONE,"Header mode: no hold button, no bottom row"));
+            smooth("hold header",()->{
+                t.pointer(t.a.heading,android.view.MotionEvent.ACTION_DOWN);
+                t.main(()->t.check(t.a.arabicScroll.getVisibility()==View.VISIBLE,"Header hold shows the original"));
+                SystemClock.sleep(MainActivity.TAP_MS+150);
+                t.pointer(t.a.heading,android.view.MotionEvent.ACTION_UP);
+            });
+            t.main(()->t.check(!t.a.locked&&t.a.arabicScroll.getVisibility()==View.INVISIBLE,"Header release hides it"));
+            smooth("single tap on header",()->t.tap(t.a.heading));
+            t.main(()->t.check(!t.a.locked,"A single tap on the header does not pin"));
+            SystemClock.sleep(800);
+            smooth("double tap on header",()->{t.tap(t.a.heading);t.tap(t.a.heading);});
+            t.main(()->t.check(t.a.locked&&t.a.arabicScroll.getVisibility()==View.VISIBLE,"Double tap pins"));
+            smooth("double tap again",()->{t.tap(t.a.heading);t.tap(t.a.heading);});
+            t.main(()->{t.check(!t.a.locked,"Double tap unpins");t.a.zone=0;t.a.applyZone();});
             // Each move changes only the text inside the same editor.
             Watch w=smooth("next",()->t.tap(t.a.books.next));
             t.check(text().equals("Первая часть связки."),"Next paragraph shown");
@@ -158,14 +195,14 @@ final class FlowSmoke {
             h.js("testGitHub.delay=1500");
             t.main(()->t.a.russian.setSelection(t.a.russian.length()));
             type(" До сохранения.");h.settle();
-            w=smooth("slow save",()->{t.tap(t.a.books.save);SystemClock.sleep(400);type(" Во время.");});
+            w=smooth("slow save",()->{t.main(()->t.a.books.saveNow());SystemClock.sleep(400);type(" Во время.");});
             String file=core("testGitHub.files['translation/01.md'].text");
             t.check(file.contains(" До сохранения.\n")&&!file.contains("Во время."),"Save wrote the text present when pressed: "+file);
             t.check(text().endsWith("До сохранения. Во время."),"Typing during save stays in the editor: "+text());
             t.check(current().getBoolean("reviewed")==false,"The edited link needs review again");
             t.check(t.a.books.state.getBoolean("dirty"),"New typing is reported unsaved");
             h.js("testGitHub.delay=0");
-            smooth("save",()->t.tap(t.a.books.save));
+            smooth("save",()->t.main(()->t.a.books.saveNow()));
             file=core("testGitHub.files['translation/01.md'].text");
             t.check(file.contains("До сохранения. Во время.")&&file.startsWith("---\ntitle: Поток\nstatus: draft\ncustom: сохранить\n---"),"Second save writes the rest and keeps front matter");
             t.check(core("testGitHub.files['source/01.md'].text===testGitHub.source").equals("true"),"Arabic source untouched");

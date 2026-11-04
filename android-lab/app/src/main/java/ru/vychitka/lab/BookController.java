@@ -38,7 +38,7 @@ final class BookController implements CoreHost.Listener {
     Runnable queued;
     ScrollView list;
     LinearLayout nav;
-    Button previous, review, next, save;
+    Button previous, review, next, original;
 
     BookController(MainActivity activity) {
         a = activity;
@@ -48,13 +48,15 @@ final class BookController implements CoreHost.Listener {
         previous = a.button("‹", "Предыдущий абзац", ()->run("move",obj("direction",-1),false));
         review = a.button("Проверено", "Отметить пару проверенной", this::markReviewed);
         next = a.button("›", "Следующий абзац", ()->run("move",obj("direction",1),false));
-        save = a.button("Сохранить", "Сохранить все изменения в файлы", ()->run("save",obj(),false));
+        // The book saves by itself («Сохранить сейчас» is in the menu), so the original
+        // takes this place and the separate bottom row is gone.
+        original = a.holdButton("Оригинал", "Удерживайте — виден оригинал; короткое нажатие закрепляет");
         nav.addView(previous,new LinearLayout.LayoutParams(a.dp(48),a.dp(48)));
         nav.addView(review,new LinearLayout.LayoutParams(0,a.dp(48),1));
         nav.addView(next,new LinearLayout.LayoutParams(a.dp(48),a.dp(48)));
-        nav.addView(save,new LinearLayout.LayoutParams(0,a.dp(48),1));
+        nav.addView(original,new LinearLayout.LayoutParams(0,a.dp(48),1));
         // Large system fonts on a narrow phone: the label shrinks instead of wrapping and clipping.
-        for(Button b:new Button[]{review,save}){b.setMaxLines(1);b.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);}
+        for(Button b:new Button[]{review,original}){b.setMaxLines(1);b.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);}
         nav.setVisibility(View.GONE);
         a.root.addView(nav,a.root.indexOfChild(a.footer));
         // Disabling a focused EditText closes the keyboard and changes the layout.
@@ -280,11 +282,15 @@ final class BookController implements CoreHost.Listener {
             run("move",obj("direction",direction),false);
         }else queuedMoves=0;
     }
-    private void setNavEnabled(boolean enabled){for(int i=0;i<nav.getChildCount();i++)nav.getChildAt(i).setEnabled(enabled);}
+    // Peeking at the original never waits for the core: its button stays enabled.
+    private void setNavEnabled(boolean enabled){for(int i=0;i<nav.getChildCount();i++)if(nav.getChildAt(i)!=original)nav.getChildAt(i).setEnabled(enabled);}
 
     void decorate() {
         nav.setVisibility(active&&!toolsVisible&&a.panel.equals("editor")?View.VISIBLE:View.GONE);
-        a.sourceButton.setText(active?"Разделы":"Оригинал");
+        a.sourceMode(active);
+        original.setVisibility(a.zone==0?View.VISIBLE:View.GONE);
+        a.icon(original,a.locked?R.drawable.ic_lock_closed:0);
+        original.setBackground(a.surfaceOf(a.locked?MainActivity.SELECTED:0xfff3ecdc));
         if(!active||!a.panel.equals("editor")||toolsVisible)return;
         if(current==null){a.caption.setText("В разделе пока нет абзацев · откройте полную вычитку");return;}
         String info=current.optInt("position")+" / "+state.optInt("total");
@@ -293,6 +299,7 @@ final class BookController implements CoreHost.Listener {
         else if(!current.optBoolean("paired"))info+=" · нужна сверка";
         if(current.optInt("questions")>0)info+=" · ? "+current.optInt("questions");
         if(state.optBoolean("onlyPending"))info+=" · непроверенные";
+        if(a.locked)info+=" · оригинал закреплён";
         if(saving)info+=" · сохраняю…";
         else if(state.optBoolean("dirty"))info+=" · не сохранено";
         a.caption.setText(info);
@@ -324,9 +331,13 @@ final class BookController implements CoreHost.Listener {
         return last>=2&&last<=4&&(tens<12||tens>14)?"русских абзаца":"русских абзацев";
     }
 
+    /** Saving is automatic; this is for «right now» (the menu entry). */
+    void saveNow(){run("save",obj(),false);}
+
     void menu() {
         LinearLayout content=panel("Вычитка");
         if(active){
+            entry(content,state.optBoolean("dirty")?"Сохранить сейчас":"Сохранить сейчас · всё сохранено",this::saveNow);
             entry(content,"Абзацы раздела",this::paragraphs);
             entry(content,state.optBoolean("onlyPending")?"Показать все абзацы":"Только непроверенные",()->run("pending",obj("enabled",!state.optBoolean("onlyPending")),false));
             entry(content,"Вопрос к этой паре",()->run("question",obj(),true));

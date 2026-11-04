@@ -43,8 +43,13 @@ public class MainActivity extends Activity {
     TextView arabic, caption, title;
     ScrollView arabicScroll, settings;
     FrameLayout body, page, footer;
-    LinearLayout root, workspace, controls;
+    LinearLayout root, workspace, controls, heading;
     Button bottomHold, leftHold, rightHold, lock, sourceButton, settingsButton, done;
+    /** Hold shorter than this is a tap: it pins (or unpins) the original. */
+    static final int TAP_MS = 300;
+    /** Where the original is held: 0 — button by the arrows, 1/2 — left/right strip, 3 — the header. */
+    static final int[] ZONE_ORDER = {0, 3, 1, 2};
+    Boolean sourceInBook;
     boolean held, locked, starting = true;
     String panel = "editor";
     int ruOpacity, arOpacity, ruSize, arSize, zone, zoneSize, arFont, ruFont, arColor, ruColor;
@@ -125,28 +130,43 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout header = row();
-        header.setPadding(dp(14), 0, dp(8), 0);
-        title = label("Вычитка", 20, INK);
+        header.setPadding(dp(14), 0, dp(6), 0);
+        // Title and the paragraph line under it share one header row.
+        heading = new LinearLayout(this) {
+            // In the «Заголовок» mode the whole title block holds the original, even over
+            // the title's tooltip, which would otherwise take the touch.
+            @Override public boolean onInterceptTouchEvent(MotionEvent event) { return zone == 3 && panel.equals("editor"); }
+        };
+        heading.setOrientation(LinearLayout.VERTICAL);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        title = label("Вычитка", 18, INK);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
-        sourceButton = button("Оригинал", "Оригинал или разделы книги", () -> {
-            if (books != null && books.active) books.chapters(); else showPanel("source");
-        });
-        settingsButton = button("Меню", "Меню вычитки", () -> {
-            if (books != null) books.menu(); else showPanel("settings");
-        });
-        header.addView(sourceButton);
-        header.addView(settingsButton);
-        root.addView(header);
-        root.addView(rule(), new LinearLayout.LayoutParams(-1, dp(1)));
-
+        heading.addView(title, new LinearLayout.LayoutParams(-1, -2));
         caption = label("", 12, MUTED);
         caption.setSingleLine(true);
         caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        caption.setPadding(dp(16), 0, dp(8), 0);
-        root.addView(caption, new LinearLayout.LayoutParams(-1, dp(30)));
+        heading.addView(caption, new LinearLayout.LayoutParams(-1, -2));
+        heading.setOnTouchListener(headerHold());
+        heading.setOnClickListener(v -> { if (zone == 3) toggleLock(); });  // TalkBack: no sustained pointer
+        header.addView(heading, new LinearLayout.LayoutParams(0, dp(56), 1));
+        sourceButton = button("Оригинал", "Оригинал или разделы книги", () -> {
+            if (books != null && books.active) books.chapters(); else showPanel("source");
+        });
+        settingsButton = button("", "Меню вычитки", () -> {
+            if (books != null) books.menu(); else showPanel("settings");
+        });
+        icon(settingsButton, R.drawable.ic_more);
+        LinearLayout.LayoutParams small = new LinearLayout.LayoutParams(-2, dp(48));
+        small.leftMargin = dp(4);
+        header.addView(sourceButton, small);
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        menuParams.leftMargin = dp(4);
+        header.addView(settingsButton, menuParams);
+        root.addView(header);
+        root.addView(rule(), new LinearLayout.LayoutParams(-1, dp(1)));
+        sourceMode(false);
         body = new FrameLayout(this);
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         workspace = row();
@@ -231,14 +251,10 @@ public class MainActivity extends Activity {
         return edit;
     }
 
-    @SuppressLint("ClickableViewAccessibility") // Accessible click toggles lock; pointer release must only end the hold.
-    private Button holdButton(String text, String description) {
-        Button b = button(text, description, () -> {
-            // TalkBack/keyboard activation has no sustained pointer; use a toggle.
-            locked = !locked;
-            renderPeek();
-            save(false);
-        });
+    /** Holding shows the original while the finger stays; a short tap pins or unpins it. */
+    @SuppressLint("ClickableViewAccessibility") // Accessible click toggles lock; pointer release ends the hold.
+    Button holdButton(String text, String description) {
+        Button b = button(text, description, this::toggleLock);  // TalkBack/keyboard: no sustained pointer
         b.setBackground(surface(SELECTED));
         b.setOnTouchListener(new View.OnTouchListener() {
             int activePointer = -1;
@@ -259,7 +275,9 @@ public class MainActivity extends Activity {
                         activePointer = -1;
                         held = false;
                         v.setPressed(false);
-                        renderPeek();
+                        if (event.getActionMasked() == MotionEvent.ACTION_UP
+                            && event.getEventTime() - event.getDownTime() < TAP_MS) toggleLock();
+                        else renderPeek();
                         return true;
                     default:
                         return true;
@@ -267,6 +285,77 @@ public class MainActivity extends Activity {
             }
         });
         return b;
+    }
+
+    void toggleLock() {
+        locked = !locked;
+        renderPeek();
+        save(false);
+    }
+
+    /** Header as the hold zone (setting «Заголовок»): hold to peek, double tap to pin. */
+    private View.OnTouchListener headerHold() {
+        return new View.OnTouchListener() {
+            long lastTap;
+            @SuppressLint("ClickableViewAccessibility")
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                if (zone != 3 || !panel.equals("editor")) return false;
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        held = true;
+                        renderPeek();
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        held = false;
+                        if (event.getEventTime() - event.getDownTime() < TAP_MS) {
+                            if (event.getEventTime() - lastTap < android.view.ViewConfiguration.getDoubleTapTimeout() + TAP_MS) {
+                                lastTap = 0;
+                                toggleLock();
+                                return true;
+                            }
+                            lastTap = event.getEventTime();
+                        }
+                        renderPeek();
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        held = false;
+                        renderPeek();
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        };
+    }
+
+    void icon(Button b, int drawable) {
+        if (drawable == 0) {
+            b.setCompoundDrawables(null, null, null, null);
+            b.setPadding(dp(12), dp(6), dp(12), dp(6));
+            return;
+        }
+        android.graphics.drawable.Drawable d = getDrawable(drawable);
+        d.setBounds(0, 0, dp(24), dp(24));
+        b.setCompoundDrawables(d, null, null, null);
+        b.setPadding(dp(12), dp(12), dp(12), dp(12));
+    }
+
+    /** In a book the header button lists sections (icon); in the scratch editor it edits the original. */
+    void sourceMode(boolean book) {
+        if (sourceInBook != null && sourceInBook == book) return;
+        sourceInBook = book;
+        sourceButton.setText(book ? "" : "Оригинал");
+        icon(sourceButton, book ? R.drawable.ic_sections : 0);
+        sourceButton.setContentDescription(book ? "Разделы книги" : "Оригинал");
+        sourceButton.getLayoutParams().width = book ? dp(48) : -2;
+        sourceButton.requestLayout();
+    }
+
+    /** In a book the hold control is by the arrows or elsewhere: the bottom row is for the scratch editor and panels. */
+    void applyFooter() {
+        boolean book = books != null && books.active;
+        int visibility = panel.equals("editor") && book ? View.GONE : View.VISIBLE;
+        if (footer.getVisibility() != visibility) footer.setVisibility(visibility);
     }
 
     void renderPeek() {
@@ -285,6 +374,7 @@ public class MainActivity extends Activity {
         else caption.setText(saveFailed ? "Не удалось сохранить · скопируйте текст"
             : visible ? "Оригинал виден · пишем перевод"
             : "Перевод · автосохранение на телефоне");
+        applyFooter();
         if (books != null) books.decorate();
     }
 
@@ -311,6 +401,8 @@ public class MainActivity extends Activity {
         // Footer keeps its geometry even when the hold zone moves to a side.
         bottomHold.setVisibility(zone == 0 ? View.VISIBLE : View.INVISIBLE);
         footer.getLayoutParams().height = dp(zone == 0 ? zoneSize + 8 : 64);
+        heading.setClickable(zone == 3);
+        heading.setContentDescription(zone == 3 ? "Заголовок: удерживайте — виден оригинал, двойное касание закрепляет" : null);
         workspace.requestLayout();
         footer.requestLayout();
         renderPeek();
@@ -371,9 +463,16 @@ public class MainActivity extends Activity {
         section(list, "Когда виден оригинал");
         slider(list, "Видимость русского", ruOpacity, 0, 100, "%", v -> { ruOpacity = v; renderPeek(); });
         slider(list, "Видимость арабского", arOpacity, 0, 100, "%", v -> { arOpacity = v; renderPeek(); });
-        section(list, "Зона удержания");
-        choices(list, new String[]{"Внизу", "Слева", "Справа"}, zone, v -> { zone = v; applyZone(); });
-        slider(list, "Размер зоны", zoneSize, 48, 88, "", v -> { zoneSize = v; applyZone(); });
+        section(list, "Где удерживать оригинал");
+        int selected = 0;
+        for (int i = 0; i < ZONE_ORDER.length; i++) if (ZONE_ORDER[i] == zone) selected = i;
+        choices(list, new String[]{"Кнопка у стрелок", "Заголовок", "Полоса слева", "Полоса справа"}, selected,
+            v -> { zone = ZONE_ORDER[v]; applyZone(); });
+        TextView how = label("Пока держите — виден оригинал. Короткое нажатие на кнопку или полосу закрепляет его, "
+            + "на заголовке — двойное касание. Без открытой книги кнопка — в нижнем ряду.", 13, MUTED);
+        how.setPadding(0, dp(4), 0, dp(4));
+        list.addView(how);
+        slider(list, "Ширина полосы", zoneSize, 48, 88, "", v -> { zoneSize = v; applyZone(); });
         section(list, "Арабский текст");
         slider(list, "Размер арабского", arSize, 20, 40, "", v -> { arSize = v; applyAppearance(); });
         choices(list, new String[]{"Насх", "Амири"}, arFont, v -> { arFont = v; applyAppearance(); });
@@ -391,7 +490,8 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Перевод скопирован", Toast.LENGTH_SHORT).show();
         });
         list.addView(copy, new LinearLayout.LayoutParams(-1, dp(48)));
-        TextView note = label("Опыт 0.1 · одна пара абзацев\nТексты хранятся только в этом приложении. Книги и синхронизацию добавим позже.", 13, MUTED);
+        TextView note = label("Без открытой книги здесь черновик одной пары абзацев: он хранится только в этом приложении. "
+            + "Книги открываются через «Меню».", 13, MUTED);
         note.setPadding(0, dp(14), 0, dp(8));
         list.addView(note);
     }
@@ -544,6 +644,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this); t.setText(text); t.setTextSize(size); t.setTextColor(color);
         t.setGravity(Gravity.CENTER_VERTICAL); return t;
     }
+    GradientDrawable surfaceOf(int color) { return surface(color); }
     private GradientDrawable surface(int color) {
         GradientDrawable d = new GradientDrawable(); d.setColor(color);
         d.setCornerRadius(dp(8)); d.setStroke(dp(1), LINE); return d;
