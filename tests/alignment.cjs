@@ -96,7 +96,7 @@ const ru = '# Глава\n\n## Подзаголовок\n\nПервый абза
   assert.equal(await page.evaluate(n=>sectorAtCaret(parseBlocks('Начало.\n\n'+'#'.repeat(n)+' Заголовок\n\nТекст.'),12),n),1);
  }
  // Export combines parts into one group and does not publish review metadata.
- const converted=Contract.convert(linked.ru+'\n\n<!-- vychitka-reviewed s001 abcd -->\n');
+ const converted=Contract.convert('<!-- vychitka-reviewed 0123456789abcdef -->\n'+linked.ru+'\n\n<!-- vychitka-reviewed s001 abcd -->\n');
  assert.equal(converted.sectors,3);
  const ids=[...converted.content.matchAll(/<!-- (s\d+[a-z]?) -->/g)].map(m=>m[1]);
  assert.equal(new Set(ids).size,ids.length);assert.ok(!converted.content.includes('vychitka-reviewed'));

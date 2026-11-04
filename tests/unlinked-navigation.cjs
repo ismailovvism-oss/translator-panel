@@ -26,7 +26,9 @@ const ru='<!-- s001a -->\n## Заголовок\n\nПервый.\n\n<!-- s001b -
   };
   await fixture('links');
   // A reviewed ordinal pair still needs an explicit link. Completion is not inferred from green.
-  await page.evaluate(()=>{const p=workPair({source:{from:1,to:1},translation:{from:2,to:2}});notebook.data.reviews[workPairKey(p)]=workPairSnapshot(p);reviewStateChanged();});
+  await page.evaluate(()=>{const p=workPair({source:{from:1,to:1},translation:{from:2,to:2}});reviewSet(p,true);});
+  const reviewedRu=await page.evaluate(()=>alignmentSlot('translation').editor.value);
+  assert.equal(await page.evaluate(t=>reviewStripMarks(t),reviewedRu),ru);
   assert.equal(await page.evaluate(()=>reviewCatalogue().unlinked.length),4);
   await page.locator('#pairFirstUnlinked').click();assert.deepEqual(await picks(),{source:{from:1,to:1},translation:{from:2,to:2}});
   assert.equal(await page.evaluate(()=>alignment.picking),true);
@@ -46,12 +48,12 @@ const ru='<!-- s001a -->\n## Заголовок\n\nПервый.\n\n<!-- s001b -
   await page.locator('[data-review-index="5"]').getByRole('button',{name:'Сопоставить',exact:true}).click();
   assert.deepEqual(await picks(),{source:{from:6,to:6},translation:null});
   assert.equal(await page.locator('#pairPin').isDisabled(),true);
-  await sameText();
+  await sameText(ar,reviewedRu);
   await page.locator('#pairFirstUnlinked').click();await page.locator('#pairPin').click();
   // After a link, first-unlinked finds the next gap, even when linked pairs occur farther down.
   await page.locator('#pairFirstUnlinked').click();assert.deepEqual(await picks(),{source:{from:4,to:4},translation:{from:4,to:4}});
   await page.locator('[data-pair-mode=rows]').click();assert.equal(await page.locator('.pair-row[data-review-index]').count(),3);
-  await page.evaluate(()=>alignmentUndo());assert.equal(await page.locator('.pair-row[data-review-index]').count(),4);await sameText();
+  await page.evaluate(()=>alignmentUndo());assert.equal(await page.locator('.pair-row[data-review-index]').count(),4);await sameText(ar,reviewedRu);
   if(process.env.PAIR_NAV_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.PAIR_NAV_SCREENSHOT_DIR,'unlinked-rows.png')});
   for(const width of [1440,1100]){
    await page.setViewportSize({width,height:1000});await page.locator('#pairFirstUnlinked').click();

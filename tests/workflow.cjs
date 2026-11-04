@@ -82,6 +82,9 @@ const translation='## Заголовок\n\nЕдинобожие — основ�
     {before:'Их 12.',after:'Всего их 12.',reason:'Вариант.',evidence:'عَدَدُهَا ١٢.'}
    ]})}}]})});
   });
+  // Both reviews above are service lines in the translation; the text itself is unchanged.
+  const reviewed=await page.evaluate(()=>alignmentSlot('translation').editor.value);
+  assert.equal(await page.evaluate(t=>reviewStripMarks(t),reviewed),translation);
   await page.evaluate(()=>{localStorage.setItem('vychitka-api-key','sk-or-v1-isolated-test');showAIReview();});
   await page.locator('#workbenchContent').getByRole('button',{name:'Проверить абзац',exact:true}).click();
   await page.locator('#reviewResults .work-card').first().getByRole('button',{name:'Принять',exact:true}).click();
@@ -97,12 +100,12 @@ const translation='## Заголовок\n\nЕдинобожие — основ�
   assert.ok(requests[0].messages[0].content.includes('Единобожие'));
   await page.locator('#workbenchClose').click();
   await page.evaluate(()=>alignmentSlot('translation').editor.focus());await page.keyboard.press('Control+z');
-  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),translation);
+  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),reviewed);
   await page.evaluate(()=>showAIReview());await page.locator('#workbenchContent').getByRole('button',{name:'Проверить абзац',exact:true}).click();
   await page.locator('#reviewResults .work-card').first().waitFor();
   await page.evaluate(()=>focusNavigate(1));
   await page.locator('#reviewResults .work-card').first().getByRole('button',{name:'Принять',exact:true}).click();
-  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),translation);
+  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),reviewed);
   await page.locator('#workbenchClose').click();
   // Mechanical checks: numeric scripts compare equally; missing notes and actual mismatches are reported.
   assert.equal(await page.evaluate(()=>chapterIssues().length),0);

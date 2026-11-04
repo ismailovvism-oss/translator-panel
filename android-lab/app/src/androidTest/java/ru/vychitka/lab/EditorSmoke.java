@@ -23,12 +23,18 @@ public class EditorSmoke extends Instrumentation {
     MainActivity a;
     int assertions;
     long downTime;
-    boolean booksSuite;
+    String suite, phase;
 
-    @Override public void onCreate(Bundle args) { super.onCreate(args); booksSuite=args!=null&&"books".equals(args.getString("suite")); start(); }
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        suite=args!=null?args.getString("suite"):null; phase=args!=null?args.getString("phase"):null;
+        start();
+    }
 
     @Override public void onStart() {
-        if(booksSuite){new BookSmoke(this).run();return;}
+        if("books".equals(suite)){new BookSmoke(this).run();return;}
+        if("flow".equals(suite)){new FlowSmoke(this).run();return;}
+        if("upgrade".equals(suite)){new UpgradeSmoke(this).run(phase);return;}
         Bundle result = new Bundle();
         try {
             getTargetContext().getSharedPreferences("editor-v1", 0).edit().clear().commit();

@@ -45,10 +45,13 @@ const reply={summary:'Просмотрите предложенные пары.'
   await page.locator('#workbenchClose').click();
   await page.evaluate(()=>{
    localStorage.setItem('vychitka-api-key','sk-or-v1-isolated-test');
-   const p=workPair({source:{from:0,to:0},translation:{from:0,to:0}});notebook.data.reviews[workPairKey(p)]=workPairSnapshot(p);
+   const p=workPair({source:{from:0,to:0},translation:{from:0,to:0}});reviewSet(p,true);
    const secs=alignmentSectors('source'),text=alignmentSlot('source').editor.value;
    notebook.data.notes.push({id:'question',text:'Уточнить термин.',resolved:false,pair:{workspace:notebook.id,label:state.current.label,id:null,index:1,translationIndex:1,source:text.slice(secs[1].leadStart,secs[1].end),before:text.slice(secs[0].leadStart,secs[0].end),translation:'Единобожие — основа религии.'}});
   });
+  // The fixed pair's review is one ID line before its anchor; texts are otherwise unchanged.
+  const reviewed=await page.evaluate(()=>alignmentSlot('translation').editor.value);
+  assert.equal(await page.evaluate(t=>reviewStripMarks(t),reviewed),translation);assert.ok(reviewed.startsWith('<!-- vychitka-reviewed s010 '));
   await generate();assert.equal(requests.length,1);
   const sent=JSON.parse(requests[0].messages[0].content.split('\nДанные:\n')[1]);
   assert.equal(sent.source.length,6);assert.equal(sent.translation.length,7);assert.equal(sent.source[1].text,'التَّوْحِيدُ أَصْلُ الدِّينِ.');
@@ -57,7 +60,7 @@ const reply={summary:'Просмотрите предложенные пары.'
   assert.equal(await page.locator('[data-ai-status=pending]').count(),3);assert.equal(await page.locator('[data-ai-status=unmatched]').count(),2);
   assert.equal(await page.locator('#pairRows input:checked').count(),0);assert.equal(await page.locator('#pairAIAcceptSelected').isDisabled(),true);
   assert.equal(await page.locator('#pairRows img').count(),0);assert.equal(await page.evaluate(()=>writes.length),0);
-  assert.deepEqual(await page.evaluate(()=>aiPairSnapshot().texts),{source,translation});
+  assert.deepEqual(await page.evaluate(()=>aiPairSnapshot().texts),{source,translation:reviewed});
   // Skip / restore does not touch editors, and skipped paragraphs remain visible as unmatched.
   await card(2).getByRole('button',{name:'Пропустить',exact:true}).click();assert.equal(await page.locator('[data-ai-status=unmatched]').count(),4);
   await card(2).getByRole('button',{name:'Вернуть',exact:true}).click();assert.equal(await page.locator('[data-ai-status=unmatched]').count(),2);
@@ -76,21 +79,21 @@ const reply={summary:'Просмотрите предложенные пары.'
   const linked=await page.evaluate(()=>({texts:aiPairSnapshot().texts,rows:aiPairProposal.rows,notes:notebook.data.notes,
    same:PAIR_ROLES.every((r,i)=>originalEditors[i]===alignmentSlot(r).editor),fixed:workPairReviewed(workPair({source:{from:0,to:0},translation:{from:0,to:0}})),reviewed:workPairReviewed(workPair(aiPairProposal.rows[0]))}));
   assert.equal(linked.rows[0].id,'s901');assert.equal(linked.same,true);assert.equal(linked.fixed,true);assert.equal(linked.reviewed,false);assert.equal(linked.notes[0].pair.id,'s901');
-  const strip=s=>s.replace(/<!-- s90[1-3][a-z]? -->\n/g,'');assert.equal(strip(linked.texts.source),source);assert.equal(strip(linked.texts.translation),translation);
+  const strip=s=>s.replace(/<!-- s90[1-3][a-z]? -->\n/g,'');assert.equal(strip(linked.texts.source),source);assert.equal(strip(linked.texts.translation),reviewed);
   assert.equal(await page.evaluate(()=>writes.length),0);
   await card(0).getByRole('button',{name:'Открыть в фокусе',exact:true}).click();
   assert.equal(await page.evaluate(()=>alignmentPairId()),'s901');assert.equal(await page.evaluate(()=>workPairNote(workPair()).text),'Уточнить термин.');
   await page.evaluate(()=>notebook.data.notes[0].text='Уточнить термин подробнее.');
   await page.locator('#focusMatch').click();await page.locator('[data-pair-mode=rows]').click();
   await page.locator('#pairRows').getByRole('button',{name:'Отменить принятие',exact:true}).click();
-  assert.deepEqual(await page.evaluate(()=>aiPairSnapshot().texts),{source,translation});
+  assert.deepEqual(await page.evaluate(()=>aiPairSnapshot().texts),{source,translation:reviewed});
   assert.equal(await page.evaluate(()=>notebook.data.notes[0].pair.id),null);assert.equal(await page.evaluate(()=>notebook.data.notes[0].text),'Уточнить термин подробнее.');
   // Batch is one reversible action, and acceptance does not mark any proposed pair reviewed.
   await page.locator('#pairRows').getByLabel('Выбрать все предложения',{exact:true}).check();await page.locator('#pairAIAcceptSelected').click();
   assert.equal(await page.locator('[data-ai-status=accepted]').count(),3);assert.equal(await page.evaluate(()=>aiPairProposal.rows.some(p=>workPairReviewed(workPair(p)))),false);
   assert.equal(strip((await page.evaluate(()=>aiPairSnapshot())).texts.source),source);
   await page.locator('#pairRows').getByRole('button',{name:'Отменить принятие',exact:true}).click();
-  assert.deepEqual(await page.evaluate(()=>aiPairSnapshot().texts),{source,translation});
+  assert.deepEqual(await page.evaluate(()=>aiPairSnapshot().texts),{source,translation:reviewed});
   await page.locator('#pairRows').getByLabel('Выбрать все предложения',{exact:true}).check();await page.locator('#pairAIAcceptSelected').click();
   await page.evaluate(()=>saveAll());const saved=await page.evaluate(()=>Object.fromEntries(files));
   assert.ok(saved.ar.includes('s901a'));assert.ok(saved.ru.includes('s902b'));assert.ok(saved.ru.includes('custom: сохранить'));assert.equal(strip(saved.ar).trim(),source);
@@ -139,7 +142,7 @@ const reply={summary:'Просмотрите предложенные пары.'
   await fixture('neighbour','## بَابٌ\n\nأَوَّلُ فَقْرَةٍ.\n\nثَانِي فَقْرَةٍ.','Первый абзац.\n\nВторой абзац.');
   await page.evaluate(()=>{
    const picks={source:{from:1,to:1},translation:{from:1,to:1}},p=workPair(picks);window.neighbourKey=workPairKey(p);
-   notebook.data.reviews[neighbourKey]=workPairSnapshot(p);notebook.data.notes.push({id:'next',pair:p,text:'Решённый вопрос.',resolved:true});
+   reviewSet(p,true);notebook.data.notes.push({id:'next',pair:p,text:'Решённый вопрос.',resolved:true});
    aiPairProposal=aiPairParse('{"pairs":[{"source":[1,1],"translation":[1,1],"confidence":"likely"}]}',aiPairSnapshot());
    alignmentMode('rows');aiPairAccept([0]);
   });

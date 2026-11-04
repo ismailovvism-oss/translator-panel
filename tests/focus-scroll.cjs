@@ -25,7 +25,9 @@ const longRu='## Заголовок длинного абзаца\n\n'+('Дли�
     state.fs={read:async h=>files.get(h),write:async(h,t)=>{writes++;files.set(h,t);},ensureWrite:async()=>true};
     state.layout=[{role:'source'},{role:'translation'}];state.blocks=[{label:'test',title:'Прокрутка',srcHandle:'ar',trHandle:'ru'}];
     await openBlock(state.blocks[0]);window.editors=PAIR_ROLES.map(r=>alignmentSlot(r).editor);
-    for(const i of [0,2]){const p=workPair(reviewCatalogue().entries[i]);notebook.data.reviews[workPairKey(p)]=workPairSnapshot(p);}
+    for(const i of [0,2])reviewSet(workPair(reviewCatalogue().entries[i]),true);
+    // Review lines are part of the translation; scrolling must not change anything else.
+    window.expectedTexts=PAIR_ROLES.map(r=>alignmentSlot(r).editor.value);
     reviewStateChanged();focusPick('translation',1);alignmentMode('focus');setReviewFilter(true);focusEditor();
    },{source,translation,anchored});await settle();
   }

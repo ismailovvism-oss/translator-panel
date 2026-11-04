@@ -5,6 +5,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.text.InputFilter;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -16,13 +18,20 @@ import org.json.JSONObject;
 
 /** Coordinates one native editable paragraph with the core's complete, persistent book. */
 final class BookController implements CoreHost.Listener {
+    /** Actions that leave the current section: typing during them has no paragraph to go to. */
+    static final java.util.Set<String> LEAVING = new java.util.HashSet<>(java.util.Arrays.asList("chapter", "openFolder", "openBook", "openFile", "reopen"));
     final MainActivity a;
     final CoreHost core;
-    boolean active, toolsVisible, ready, busy, loading, navigating, faulted;
+    boolean active, toolsVisible, ready, busy, loading, navigating, faulted, readOnly, slow;
+    int queuedMoves;
+    long readOnlyNotice, groupConfirm;
     JSONObject state = new JSONObject(), current;
     String base = "";
     final Handler handler = new Handler(Looper.getMainLooper());
     final Runnable flushTask = () -> flush(null);
+    // Buttons dim only for a long action (GitHub); quick moves never blink.
+    final Runnable slowTask = () -> { slow = true; setNavEnabled(false); };
+    final Runnable groupReset = () -> { groupConfirm = 0; decorate(); };
     Runnable queued;
     ScrollView list;
     LinearLayout nav;
@@ -41,8 +50,20 @@ final class BookController implements CoreHost.Listener {
         nav.addView(review,new LinearLayout.LayoutParams(0,a.dp(48),1));
         nav.addView(next,new LinearLayout.LayoutParams(a.dp(48),a.dp(48)));
         nav.addView(save,new LinearLayout.LayoutParams(0,a.dp(48),1));
+        // Large system fonts on a narrow phone: the label shrinks instead of wrapping and clipping.
+        for(Button b:new Button[]{review,save}){b.setMaxLines(1);b.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);}
         nav.setVisibility(View.GONE);
         a.root.addView(nav,a.root.indexOfChild(a.footer));
+        // Disabling a focused EditText closes the keyboard and changes the layout.
+        // A paragraph without Russian text is read-only through this filter instead.
+        a.russian.setFilters(new InputFilter[]{(source,start,end,dest,dstart,dend)->{
+            if(!readOnly||loading)return null;
+            if(SystemClock.uptimeMillis()-readOnlyNotice>3000){
+                readOnlyNotice=SystemClock.uptimeMillis();
+                notice(navigating?"Подождите: открывается раздел":"Здесь нет русского абзаца. Добавьте его в полной вычитке.",false);
+            }
+            return dest.subSequence(dstart,dend);
+        }});
         core.load();
     }
 
@@ -68,20 +89,24 @@ final class BookController implements CoreHost.Listener {
     void apply(JSONObject value) {
         if(value==null)return;
         boolean wasActive=active;
+        String previous=current!=null?current.optString("key"):null;
         state=value;active=value.optBoolean("active");current=value.optJSONObject("current");
         if(active)a.prefs.edit().putBoolean("bookAutoOpen",true).apply();
         if(active && current!=null){
             loading=true;
             String text=current.optString("text");
+            boolean same=wasActive&&current.optString("key").equals(previous);
+            // The same EditText keeps focus and the keyboard; only its text changes.
             if(!a.russian.getText().toString().equals(text)){
-                a.russian.setText(text);a.russian.setSelection(0);a.russian.scrollTo(0,0);
+                int caret=same?Math.min(a.russian.getSelectionStart(),text.length()):0;
+                a.russian.setText(text);a.russian.setSelection(Math.max(0,caret));
+                if(!same){a.russian.scrollTo(0,0);a.ruScroll=0;}
             }
             base=text;
             String source=current.optString("source");
             if(!a.sourceEditor.getText().toString().equals(source)){
-                a.sourceEditor.setText(source);a.arabicScroll.scrollTo(0,0);
+                a.sourceEditor.setText(source);a.arabicScroll.scrollTo(0,0);a.arScroll=0;
             }
-            a.russian.setEnabled(current.optBoolean("editable"));
             a.ruStart=a.russian.getSelectionStart();a.ruEnd=a.russian.getSelectionEnd();
             loading=false;
         }else if(!active && (wasActive||value.optJSONObject("draft")!=null)){
@@ -89,11 +114,16 @@ final class BookController implements CoreHost.Listener {
             loading=true;
             a.russian.setText(draft!=null?draft.optString("text"):a.prefs.getString("russian",MainActivity.SAMPLE_RU));
             a.sourceEditor.setText(draft!=null?draft.optString("source"):a.prefs.getString("arabic",MainActivity.SAMPLE_AR));
-            a.russian.setEnabled(true);a.page.setBackgroundColor(MainActivity.PAPER);
+            a.page.setBackgroundColor(MainActivity.PAPER);
             a.prefs.edit().putBoolean("bookAutoOpen",false).apply();
             loading=false;a.save(true);
         }
+        applyEditable();
         a.renderPeek();
+    }
+    private void applyEditable(){
+        readOnly=active&&(current==null||!current.optBoolean("editable"));
+        a.russian.setEnabled(!faulted);
     }
 
     void edited() {
@@ -121,50 +151,82 @@ final class BookController implements CoreHost.Listener {
             if(after!=null)after.run();return;
         }
         if(faulted){finishNavigation();notice("Скопируйте черновик или вернитесь к версии книги через меню",true);return;}
-        JSONObject args=editArgs();persistPending(true);busy=true;
-        core.call("edit",args,(value,error)->{
-            busy=false;
-            if(error!=null){faulted=true;finishNavigation();notice(error,true);return;}
-            base=args.optString("text");state=value;current=value.optJSONObject("current");
-            if(a.russian.getText().toString().equals(base)&&value.optBoolean("backupSaved",true))a.prefs.edit().remove("nativePending").apply();
-            else persistPending(false);
+        sendEdit(value->{
+            state=value;current=value.optJSONObject("current");
             decorate();
             Runnable nextJob=queued;queued=null;
             if(nextJob!=null)nextJob.run();else if(after!=null)flush(after);
             else if(!a.russian.getText().toString().equals(base))handler.post(flushTask);
         });
     }
+    /** Sends the field to the core for the paragraph it was typed into (the current key). */
+    private void sendEdit(java.util.function.Consumer<JSONObject> done){
+        JSONObject args=editArgs();persistPending(true);busy=true;
+        core.call("edit",args,(value,error)->{
+            busy=false;
+            if(error!=null){fail(error);return;}
+            base=args.optString("text");
+            if(a.russian.getText().toString().equals(base)&&value.optBoolean("backupSaved",true))a.prefs.edit().remove("nativePending").apply();
+            else persistPending(false);
+            done.accept(value);
+        });
+    }
+    /** The core rejected a paragraph edit: stop editing, keep the phone draft for copying. */
+    private void fail(String error){faulted=true;applyEditable();finishNavigation();notice(error,true);}
 
     void run(String action, JSONObject args, boolean web) {
         if(!ready){notice("Вычитка ещё загружается",false);return;}
-        if(navigating)return;
-        navigating=true;a.russian.setEnabled(false);setNavEnabled(false);
+        if(navigating){
+            // Quick arrow taps are kept in order; other actions are not repeated.
+            if(!web&&"move".equals(action))queuedMoves+=args.optInt("direction");
+            return;
+        }
+        // The editor stays enabled and focused: the keyboard and field never move.
+        navigating=true;handler.postDelayed(slowTask,300);
+        String from=current!=null?current.optString("key"):null;
+        if(LEAVING.contains(action))readOnly=true;
         flush(()->{
             if(web&&!active){
                 busy=true;
                 core.call("seedDraft",obj("text",a.russian.getText().toString(),"source",a.sourceEditor.getText().toString()),(v,e)->{
-                    busy=false;if(e!=null){notice(e,true);finishNavigation();return;}
-                    execute(action,args,true);
+                    busy=false;if(e!=null){notice(e,true);applyEditable();finishNavigation();return;}
+                    execute(action,args,true,from);
                 });
-            }else execute(action,args,web);
+            }else execute(action,args,web,from);
         });
     }
-    private void execute(String action,JSONObject args,boolean web){
+    private void execute(String action,JSONObject args,boolean web,String from){
             if(web)showTools();
             busy=true;
             core.call(action,args,(value,error)->{
                 busy=false;
-                if(error!=null){notice(error,true);finishNavigation();return;}
-                if(!web){a.showPanel("editor");apply(value);}
-                else {state=value;active=value.optBoolean("active");}
-                finishNavigation();
+                if(error!=null){notice(error,true);applyEditable();finishNavigation();return;}
+                if(web){state=value;active=value.optBoolean("active");finishNavigation();return;}
+                settle(value,from);
             });
     }
+    // Characters typed while the core worked belong to the paragraph they were typed in.
+    // They are written there first; only then the next paragraph replaces the text.
+    // A late answer therefore never overwrites newer input.
+    private void settle(JSONObject value,String from){
+        if(active&&current!=null&&!readOnly&&from!=null&&from.equals(current.optString("key"))
+                &&!a.russian.getText().toString().equals(base)){
+            sendEdit(fresh->settle(fresh,from));
+            return;
+        }
+        apply(value);
+        if(!a.panel.equals("editor"))a.showPanel("editor");
+        finishNavigation();
+    }
     private void finishNavigation() {
-        navigating=false;setNavEnabled(true);
-        a.russian.setEnabled(!faulted&&(!active||current!=null&&current.optBoolean("editable")));
-        if(!toolsVisible&&a.panel.equals("editor"))a.keepKeyboard(a.russian);
+        navigating=false;handler.removeCallbacks(slowTask);slow=false;setNavEnabled(true);
+        applyEditable();
+        if(!toolsVisible&&a.panel.equals("editor")&&!a.russian.hasFocus())a.keepKeyboard(a.russian);
         decorate();
+        if(queuedMoves!=0&&active&&!faulted&&!toolsVisible&&a.panel.equals("editor")){
+            int direction=Integer.signum(queuedMoves);queuedMoves-=direction;
+            run("move",obj("direction",direction),false);
+        }else queuedMoves=0;
     }
     private void setNavEnabled(boolean enabled){for(int i=0;i<nav.getChildCount();i++)nav.getChildAt(i).setEnabled(enabled);}
 
@@ -185,18 +247,28 @@ final class BookController implements CoreHost.Listener {
         String title=heading.isEmpty()?state.optString("title",state.optString("label","Вычитка")):heading;
         a.title.setText(title);a.title.setTooltipText(title);
         a.page.setBackgroundColor(current.optBoolean("reviewed")?0xffedf6ed:MainActivity.PAPER);
-        review.setText(current.optBoolean("reviewed")?"✓ Проверено":"Проверено");
-        review.setEnabled(!navigating&&current.optBoolean("paired"));
+        review.setText(groupConfirm>SystemClock.uptimeMillis()?"Всю связку?":current.optBoolean("reviewed")?"✓ Проверено":"Проверено");
+        review.setEnabled(!slow&&current.optBoolean("paired"));
         a.russian.setHint(current.optBoolean("editable")?"Русский перевод…":"Добавьте перевод в полной вычитке");
     }
 
     void markReviewed() {
-        if(current==null)return;
-        Runnable mark=()->run("review",obj("reviewed",!current.optBoolean("reviewed")),false);
-        if(current.optInt("parts",1)>1&&!current.optBoolean("reviewed")){
-            new AlertDialog.Builder(a).setMessage("В этой связке "+current.optInt("parts")+" русских абзаца. Отметить всю связку проверенной?")
-                .setPositiveButton("Проверено",(d,w)->mark.run()).setNegativeButton("Отмена",null).show();
-        }else mark.run();
+        if(current==null||navigating)return;
+        boolean reviewed=current.optBoolean("reviewed");
+        int parts=current.optInt("parts",1);
+        // A link of several Russian paragraphs is confirmed by a second tap. A dialog
+        // would take the window focus and close the keyboard.
+        if(parts>1&&!reviewed&&groupConfirm<SystemClock.uptimeMillis()){
+            groupConfirm=SystemClock.uptimeMillis()+4000;
+            notice("В связке "+parts+" "+paragraphs(parts)+" с общим оригиналом. Нажмите ещё раз, чтобы отметить всю связку.",false);
+            decorate();handler.removeCallbacks(groupReset);handler.postDelayed(groupReset,4000);return;
+        }
+        groupConfirm=0;handler.removeCallbacks(groupReset);
+        run("review",obj("reviewed",!reviewed),false);
+    }
+    static String paragraphs(int n){
+        int last=n%10,tens=n%100;
+        return last>=2&&last<=4&&(tens<12||tens>14)?"русских абзаца":"русских абзацев";
     }
 
     void menu() {
@@ -234,6 +306,7 @@ final class BookController implements CoreHost.Listener {
             entry(content,"Предложить пары с ИИ",()->run("autoPairs",obj(),true));
             entry(content,"Глоссарий",()->run("glossary",obj(),true));
             entry(content,"Черновики и история",()->run("history",obj(),true));
+            entry(content,"Перенести старые отметки проверки",()->run("migrate",obj(),true));
             entry(content,"Найти и заменить",()->run("search",obj(),true));
             entry(content,"Проверить раздел",()->run("check",obj(),true));
         }
@@ -301,7 +374,7 @@ final class BookController implements CoreHost.Listener {
                 if(pending!=null)a.prefs.edit().putString("nativeSavedCopy",pending).remove("nativePending").commit();
                 faulted=false;queued=null;
                 core.call("native",obj(),(value,error)->{
-                    if(error!=null){faulted=true;notice(error,true);return;}
+                    if(error!=null){fail(error);return;}
                     a.showPanel("editor");apply(value);finishNavigation();
                 });
             }).setNegativeButton("Отмена",null).show();
@@ -310,14 +383,14 @@ final class BookController implements CoreHost.Listener {
         if(!active||!a.prefs.contains("nativePending"))return;
         try {
             JSONObject pending=new JSONObject(a.prefs.getString("nativePending","{}"));
-            if(!pending.optString("workspace").equals(state.optString("workspace"))){faulted=true;a.russian.setEnabled(false);notice("Есть черновик другой книги — скопируйте или отложите его через меню",true);return;}
+            if(!pending.optString("workspace").equals(state.optString("workspace"))){fail("Есть черновик другой книги — скопируйте или отложите его через меню");return;}
             core.call("chapter",obj("label",pending.optString("label")),(chapter,error)->{
                 if(error!=null){notice(error,true);return;}
                 core.call("select",obj("key",pending.optString("key")),(value,selectError)->{
                     if(selectError!=null){notice(selectError,true);return;}
                     apply(value);
                     if(base.equals(pending.optString("text"))){if(value.optBoolean("backupSaved",true))a.prefs.edit().remove("nativePending").apply();return;}
-                    if(!base.equals(pending.optString("before"))){faulted=true;finishNavigation();notice("Черновик телефона отличается от книги. Скопируйте его через меню и сравните в истории.",true);return;}
+                    if(!base.equals(pending.optString("before"))){fail("Черновик телефона отличается от книги. Скопируйте его через меню и сравните в истории.");return;}
                     a.russian.setText(pending.optString("text"));a.russian.setSelection(Math.min(a.russian.length(),pending.optInt("caret")));
                     flush(null);notice("Восстановлена последняя правка телефона",false);
                 });

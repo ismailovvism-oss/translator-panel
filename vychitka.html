@@ -2988,8 +2988,13 @@ const alignment = { mode: null, block: null, picks: {}, picking: true, changing:
 const PAIR_ROLES = ["source", "translation"];
 let aiPairProposal = null;
 function alignmentSlot(role){ return state.slots.find(s => s.role === role && s.editor && !s.pane.hidden) || null; }
+// Временная подмена документов: пары другого раздела считаются теми же
+// правилами, что и в открытых окнах (перенос отметок, слияние после конфликта).
+let alignmentDocs = null;
+function withAlignmentDocs(docs, fn){ const old = alignmentDocs; alignmentDocs = docs; try{ return fn(); } finally { alignmentDocs = old; } }
 function alignmentDocument(role){
-  const slot = alignmentSlot(role); if(!slot) return {blocks:[],sectors:[]};
+  if(alignmentDocs) return alignmentDocs[role];
+  const slot = alignmentSlot(role); if(!slot) return {text:"",blocks:[],sectors:[]};
   if(slot.alignmentParsed?.text !== slot.editor.value){
     const blocks = parseBlocks(slot.editor.value);
     slot.alignmentParsed = {text:slot.editor.value,blocks,sectors:sectorsOf(blocks)};
@@ -3441,21 +3446,156 @@ function focusRefresh(){
   }
   refreshWorkFocus();
 }
-function alignmentSignature(id){
-  let text = "";
-  for(const role of PAIR_ROLES){
-    const s = alignmentSlot(role), g = alignmentGroup(role, id); if(!s || !g) return "";
-    const {blocks,sectors:secs} = alignmentDocument(role);
-    text += role + "\n" + blocks.filter(b => (b.type === "sector" || b.type === "heading") && b.start >= secs[g.from].leadStart && b.end <= secs[g.to].end)
-      .map(b => s.editor.value.slice(b.start,b.end)).join("\n\n") + "\n";
-  }
+/* ---- Проверенность пары хранится в файле перевода ----
+   Служебная строка перевода, сохраняется обычным «Сохранить» вместе с текстом:
+     <!-- vychitka-reviewed s005 <хеш> -->  пара с якорем, ищется по ID во всём тексте;
+     <!-- vychitka-reviewed <хеш> -->       любая пара, стоит прямо перед её первым абзацем.
+   Хеш — от обеих сторон пары: абзацы, заголовки, определения упомянутых сносок.
+   Служебные строки в него не входят: запись отметки её не сбрасывает, правка
+   текста — сбрасывает. Хеш до 8 знаков — прежний формат alignmentReview. */
+const REVIEW_MARK_RE = /^<!--\s*vychitka-reviewed(?:\s+(s\d+))?\s+([a-f0-9]+)\s*-->$/;
+const REVIEW_MARK_LINES = /^[ \t]*<!--\s*vychitka-reviewed(?:\s+s\d+)?\s+[a-f0-9]+\s*-->[ \t]*(?:\n|$)/gm;
+function reviewStripMarks(text){ return text.replace(REVIEW_MARK_LINES, ""); }
+function reviewHash(text){
+  let a = 0x811c9dc5, b = 0x9747b28c;
+  for(let i = 0; i < text.length; i++){ const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995); b ^= b >>> 15; }
+  return (a >>> 0).toString(16).padStart(8,"0") + (b >>> 0).toString(16).padStart(8,"0");
+}
+function reviewLegacyHash(text){
   let hash = 2166136261;
   for(let i = 0; i < text.length; i++){ hash ^= text.charCodeAt(i); hash = Math.imul(hash, 16777619); }
   return (hash >>> 0).toString(16);
 }
-function alignmentReviewed(id){
-  const s = alignmentSlot("translation");
-  return !!(id && s && s.editor.value.includes(`<!-- vychitka-reviewed ${id} ${alignmentSignature(id)} -->`));
+function reviewDocs(texts){
+  return Object.fromEntries(PAIR_ROLES.map(role => { const text = texts[role] || "", blocks = parseBlocks(text); return [role,{text,blocks,sectors:sectorsOf(blocks)}]; }));
+}
+function reviewLiveDocs(){ return {source:alignmentDocument("source"), translation:alignmentDocument("translation")}; }
+// Сноски ищем без учёта настроек сверки браузера: иначе одна и та же пара
+// на телефоне и компьютере получала бы разный хеш.
+const reviewNoteCache = new WeakMap();
+function reviewFootnotes(doc, parts){
+  const refs = [];
+  for(const part of parts) for(const m of part.matchAll(/\[\^([^\]\s]+)\](?!:)/g)) if(!refs.includes(m[1])) refs.push(m[1]);
+  if(!refs.length) return "";
+  let defs = reviewNoteCache.get(doc);
+  if(!defs){
+    defs = new Map();
+    const blocks = parseBlocks(doc.text,{footnotes:"skip",separators:true,checkFootnoteRefs:true});
+    blocks.forEach((b,i) => {
+      if(b.kind !== "footnote") return;
+      const body = reviewStripMarks(doc.text.slice(b.start,b.end)).replace(/\s+$/,""), own = body.match(/^ {0,3}\[\^([^\]\n]+)\]:/);
+      const fn = !own && blocks[i-1]?.type === "comment" && blocks[i-1].text.match(/^<!--\s*fn(\d+)\s*-->$/i);
+      const id = own ? own[1] : fn ? fn[1] : null;
+      if(id != null && !defs.has(id)) defs.set(id, body);
+    });
+    reviewNoteCache.set(doc, defs);
+  }
+  return refs.map(id => `[^${id}]: ${defs.get(id) ?? "—"}\n`).join("");
+}
+// legacy — точная строка прежней alignmentSignature, без сносок.
+function reviewPairText(docs, picks, legacy = false){
+  let text = "";
+  for(const role of PAIR_ROLES){
+    const d = docs[role], g = picks[role], from = d.sectors[g.from].leadStart, to = d.sectors[g.to].end;
+    const parts = d.blocks.filter(b => (b.type === "sector" || b.type === "heading") && b.start >= from && b.end <= to).map(b => d.text.slice(b.start,b.end));
+    text += role + "\n" + parts.join("\n\n") + "\n";
+    if(!legacy) text += reviewFootnotes(d, parts);
+  }
+  return text;
+}
+// Отметки перевода: по ID и по абзацу, перед которым стоит строка без ID.
+// Строка без ID не перескакивает через сноску, разделитель или заметку.
+const reviewMarkCache = new WeakMap();
+function reviewMarks(doc){
+  let marks = reviewMarkCache.get(doc); if(marks) return marks;
+  marks = {byId:new Map(), bySector:new Map(), all:[]}; let waiting = [];
+  for(const b of doc.blocks){
+    const m = b.type === "comment" && b.text.match(REVIEW_MARK_RE);
+    if(m){
+      const mark = {id:m[1] || null, hash:m[2], start:b.start, end:b.end}; marks.all.push(mark);
+      if(mark.id) marks.byId.set(mark.id, [...(marks.byId.get(mark.id) || []), mark]); else waiting.push(mark);
+    } else if(b.type === "sector"){ if(waiting.length) marks.bySector.set(b.idx, waiting); waiting = []; }
+    else if(b.type === "unpaired" || b.type === "note") waiting = [];
+  }
+  reviewMarkCache.set(doc, marks); return marks;
+}
+function reviewPairMarks(docs, picks, id){
+  const marks = reviewMarks(docs.translation);
+  return [...(id && marks.byId.get(id) || []), ...(marks.bySector.get(picks.translation.from) || [])];
+}
+function reviewPairValid(docs, picks, id){
+  let current, legacy;
+  return reviewPairMarks(docs, picks, id).some(m => m.hash.length > 8
+    ? m.hash === (current ??= reviewHash(reviewPairText(docs, picks)))
+    : !!m.id && m.hash === (legacy ??= reviewLegacyHash(reviewPairText(docs, picks, true))));
+}
+// Читалка показывает любую строку внутри сектора или сноски. Отметка встаёт
+// только туда, где читалка «вне блока»; иначе строка с ID уходит в начало файла.
+function reviewOutsideReader(text, pos){
+  let cur = null, note = false, fence = false;
+  for(const raw of text.slice(0,pos).split("\n").slice(0,-1)){
+    const line = raw.trim();
+    if(/^<!--\s*note\s*-->$/i.test(line)){ cur = null; note = true; continue; }
+    if(/^<!--\s*\/\s*note\s*-->$/i.test(line)){ note = false; continue; }
+    if(note) continue;
+    if(/^<!--\s*p\d+\s*-->$/.test(line)){ cur = null; continue; }
+    if(/^<!--\s*s\d+[a-z]?\s*-->$/.test(line)){ cur = "text"; fence = false; continue; }
+    if(/^<!--\s*fn\d+\s*-->$/.test(line)){ cur = "footnote"; fence = false; continue; }
+    if(!cur) continue;
+    if(/^```/.test(line)) fence = !fence;
+    if(line === "" && !fence && cur === "text") cur = null;
+  }
+  return !cur && !note;
+}
+// Правки перевода по убыванию позиций: убрать прежние отметки пары и, если
+// нужно, поставить одну новую. Оригинал и текст абзацев не меняются.
+function reviewMarkEdits(docs, picks, id, reviewed){
+  const t = docs.translation;
+  const edits = reviewPairMarks(docs, picks, id).map(m => ({start:m.start, end:Math.min(t.text.length, m.end + 1), text:""}));
+  if(reviewed){
+    const first = t.sectors[picks.translation.from];
+    let pos = first.anchorStart == null ? first.leadStart : Math.min(first.anchorStart, first.leadStart);
+    if(id && !reviewOutsideReader(t.text, pos)) pos = 0;
+    edits.push({start:pos, end:pos, text:`<!-- vychitka-reviewed ${id ? id + " " : ""}${reviewHash(reviewPairText(docs, picks))} -->\n`});
+  }
+  return edits.sort((a,b) => b.start - a.start || b.end - a.end);
+}
+function reviewApplyText(text, edits){
+  for(const e of [...edits].sort((a,b) => b.start - a.start || b.end - a.end)) text = text.slice(0,e.start) + e.text + text.slice(e.end);
+  return text;
+}
+function reviewMapPos(pos, edits){
+  let out = pos;
+  for(const e of edits){ if(pos >= e.end) out += e.text.length - (e.end - e.start); else if(pos > e.start) out -= pos - e.start; }
+  return out;
+}
+// Одна native-правка перевода (Ctrl+Z отменяет её целиком). Выделение, фокус
+// и прокрутка остаются на прежнем тексте; выбор пары не пересчитывается.
+function reviewApplyEditor(slot, edits){
+  if(!edits.length) return true;
+  const ed = slot.editor, old = ed.value, text = reviewApplyText(old, edits), active = document.activeElement;
+  const start = Math.min(...edits.map(e => e.start)), end = Math.max(...edits.map(e => e.end));
+  const [a, b, dir, scroll] = [ed.selectionStart, ed.selectionEnd, ed.selectionDirection, ed.scrollTop];
+  // Экран «все пары проверены» и строки сверки прячут окна; native-правке нужен
+  // видимый редактор. Видимость возвращается сразу, refreshWorkFocus пересчитает её.
+  const panesHidden = els.panes.hidden; els.panes.hidden = false;
+  alignment.changing = true; let ok;
+  try{ ok = replaceEditorRange(slot, start, end, text.slice(start, text.length - (old.length - end))); }
+  finally{ alignment.changing = false; els.panes.hidden = panesHidden; }
+  if(!ok) return false;
+  slot.alignmentText = ed.value;
+  ed.setSelectionRange(reviewMapPos(a, edits), reviewMapPos(b, edits), dir); ed.scrollTop = scroll;
+  if(active && active !== ed && active !== document.body && active.isConnected) active.focus({preventScroll:true});
+  return ed.value === text;
+}
+// Общая отметка для фокуса, «Сверки» и Android.
+function reviewSet(p, reviewed){
+  const slot = alignmentSlot("translation"); if(!p?.picks || !slot) return false;
+  const docs = reviewLiveDocs(), valid = reviewPairValid(docs, p.picks, p.id);
+  if(reviewed ? valid : !reviewPairMarks(docs, p.picks, p.id).length) return true;
+  const ok = reviewApplyEditor(slot, reviewMarkEdits(docs, p.picks, p.id, reviewed));
+  reviewStateChanged();
+  return ok;
 }
 function alignmentRefresh(){
   document.body.classList.toggle("ai-pair-proposals",alignment.mode==="rows" && !!aiPairProposal?.show && aiPairSameSection(aiPairProposal.snapshot));
@@ -3471,7 +3611,7 @@ function alignmentRefresh(){
   $("pairPin").disabled = missing;
   $("pairPin").textContent = id ? alignment.picking ? "Завершить выбор" : "Изменить пару" : ordered ? "Закрепить явно" : "Закрепить пару";
   $("pairUnlink").disabled = !id;
-  $("pairReview").disabled = !id;
+  $("pairReview").disabled = missing || !(id || ordered);
   $("pairUndo").disabled = !alignment.undo || !PAIR_ROLES.every(role => alignmentSlot(role)?.editor.value === alignment.undo.after[role]);
   $("pairSave").textContent = PAIR_ROLES.some(role => slotDirty(alignmentSlot(role))) ? "Сохранить всё ●" : "Сохранить всё";
   $("pairPrev").disabled = PAIR_ROLES.every(role => !alignment.picks[role] || alignment.picks[role].from === 0);
@@ -3525,7 +3665,7 @@ function alignmentRewrite(text, roles, selected, id){
   const blocks = parseBlocks(text), secs = sectorsOf(blocks), edits = [];
   for(const b of blocks){
     if(b.type !== "comment") continue;
-    const m = b.text.match(SECTOR_ANCHOR_RE), review = b.text.match(/^<!--\s*vychitka-reviewed\s+(s\d+)\s+[a-f0-9]+\s*-->$/);
+    const m = b.text.match(SECTOR_ANCHOR_RE), review = b.text.match(REVIEW_MARK_RE);
     if(m && roles.has(m[1].toLowerCase()) || review && roles.has(review[1])) edits.push({start:b.start,end:Math.min(text.length,b.end+1),text:""});
   }
   if(id && selected){
@@ -3652,8 +3792,10 @@ function splitWorkPair(){
   try{for(const r of PAIR_ROLES)plans[r]=pairSplitPlan(r,p.id,rightId);}
   catch(e){toast(e.message,true);return;}
   const previous=alignment.undo,carets=Object.fromEntries(PAIR_ROLES.map(r=>[r,alignmentSlot(r).editor.selectionStart]));
-  // Ключ следующей пары по порядку включает предыдущий оригинал. Переносим
-  // его отметку/вопрос, поскольку сам следующий абзац при разделении не менялся.
+  // Ключ вопроса следующей пары по порядку включает предыдущий оригинал. Переносим
+  // вопрос, поскольку сам следующий абзац при разделении не менялся. Отметка
+  // проверки стоит в тексте перед абзацем и остаётся на месте; у разделённой пары
+  // текст изменился, поэтому её отметка больше не действует.
   const nextPicks=Object.fromEntries(PAIR_ROLES.map(r=>[r,{from:alignment.picks[r].to+1,to:alignment.picks[r].to+1}]));
   const next=workPair(nextPicks);
   closeUIMenus();alignmentApply(Object.fromEntries(PAIR_ROLES.map(r=>[r,plans[r].text])),"Разделение пары");
@@ -3661,27 +3803,17 @@ function splitWorkPair(){
   u.editors=Object.fromEntries(PAIR_ROLES.map(r=>[r,alignmentSlot(r).editor]));
   u.left=Object.fromEntries(PAIR_ROLES.map(r=>[r,plans[r].left]));
   u.right=Object.fromEntries(PAIR_ROLES.map(r=>[r,plans[r].right]));
-  u.reviews=[];u.notes=[];
-  const changeReview=(key,value)=>{
-    u.reviews.push({key,had:Object.hasOwn(notebook.data.reviews,key),before:notebook.data.reviews[key],after:value});
-    notebook.data.reviews[key]=value;
-  };
+  u.notes=[];
   const moveNotes=(before,after)=>{
     for(const n of notebook.data.notes)if(workPairKey(n.pair)===workPairKey(before)){
       u.notes.push({id:n.id,before:n.pair,after});n.pair=after;
     }
   };
-  const left=workPair(u.left),right=workPair(u.right);
-  moveNotes(p,left);
+  moveNotes(p,workPair(u.left));
   if(next){
     const after=workPair(Object.fromEntries(PAIR_ROLES.map(r=>[r,{from:plans[r].right.to+1,to:plans[r].right.to+1}])));
-    if(after && workPairKey(next)!==workPairKey(after)){
-      const value=notebook.data.reviews[workPairKey(next)];
-      if(value!==undefined)changeReview(workPairKey(after),value);
-      moveNotes(next,after);
-    }
+    if(after && workPairKey(next)!==workPairKey(after))moveNotes(next,after);
   }
-  changeReview(workPairKey(left),false);changeReview(workPairKey(right),false);
   focusPick("translation",u.left.translation.from);notebookPersist();reviewStateChanged();alignmentAlign();focusEditor();
   toast("Получились две пары. Ctrl+Z отменит разделение обеих сторон."+(u.notes.some(n=>workPairKey(n.before)===workPairKey(p))?" Вопрос остался у первой части.":""));
 }
@@ -3718,11 +3850,6 @@ function pairSplitHistory(redo,fromKeyboard=false){
       alignmentSlot(r).alignmentText=ed.value;
     }
   } finally{alignment.changing=false;}
-  for(const patch of u.reviews){
-    if(redo)notebook.data.reviews[patch.key]=patch.after;
-    else if(patch.had)notebook.data.reviews[patch.key]=patch.before;
-    else delete notebook.data.reviews[patch.key];
-  }
   for(const patch of u.notes){
     const n=notebook.data.notes.find(n=>n.id===patch.id);
     if(n)n.pair=redo?patch.after:patch.before; // Текст и решение вопроса не откатываем.
@@ -3736,16 +3863,7 @@ function pairSplitHistory(redo,fromKeyboard=false){
   toast(redo?"Разделение обеих сторон возвращено":"Разделение обеих сторон отменено");
 }
 function alignmentReview(){
-  const id = alignmentPairId(); if(!id) return;
-  const values = Object.fromEntries(PAIR_ROLES.map(role=>[role,alignmentSlot(role).editor.value]));
-  const marker = new RegExp(`^<!--\\s*vychitka-reviewed\\s+${id}\\s+[a-f0-9]+\\s*-->\\r?\\n?`,"gm");
-  values.translation = values.translation.replace(marker,"");
-  const first = sectorsOf(parseBlocks(values.translation)).find(s=>s.id===id);
-  const pos = first.anchorStart == null ? first.leadStart : Math.min(first.anchorStart,first.leadStart);
-  values.translation = values.translation.slice(0,pos) + `<!-- vychitka-reviewed ${id} ${alignmentSignature(id)} -->\n` + values.translation.slice(pos);
-  alignmentApply(values,"Отметка проверки");
-  const p=workPair();if(p && notebook.data?.reviews[workPairKey(p)]===false){delete notebook.data.reviews[workPairKey(p)];notebookPersist();}
-  reviewStateChanged();
+  const p = workPair(); if(!p || !reviewSet(p,true)) return;
   if(!$("pairNext").disabled) alignmentNavigate(1);
 }
 function alignmentPairs(){
@@ -6826,6 +6944,7 @@ function closeWorkbench(){
   panel.close();workReturnFocus?.isConnected && workReturnFocus.focus({preventScroll:true});
 }
 function refreshDraftConflictNotice(){
+  refreshReviewMigrationNotice();
   const notice=$("draftConflictNotice");if(!notice)return;
   const copies=Object.values(notebook.data?.conflictCopies||{}).filter(d=>d.label===state.current?.label);
   notice.hidden=!copies.length;notice.replaceChildren();
@@ -6894,7 +7013,7 @@ async function showDraftComparison(record){
   if(!live())return;
   const draft=editorBody(copy.text,slot.role),hunks=draftDifference(disk.body,draft);
   status.textContent=hunks.length?`Отличающихся фрагментов: ${hunks.length}. Слева — файл сейчас, справа — сохранённый браузером черновик. Кто изменил файл, программа определить не может.`:"Текст файла и черновика совпадает. Различий для восстановления нет.";
-  const words=t=>t.replace(/^<!--\s*(?:s\d+[a-z]?|vychitka-reviewed\s+s\d+\s+[a-f0-9]+)\s*-->\s*$/gm,"").replace(/\s+/gu," ").trim();
+  const words=t=>reviewStripMarks(t).replace(/^<!--\s*s\d+[a-z]?\s*-->\s*$/gm,"").replace(/\s+/gu," ").trim();
   if(hunks.length&&words(disk.body)===words(draft))workText(box,"Словесный текст совпадает. Отличаются пробелы, переносы или служебные метки связей и проверки. Метки тоже могут быть нужны — выбор версии остаётся за вами.","p","work-hint");
   const edited=!savedBodiesEqual(opened,disk.body,slot.role)&&!savedBodiesEqual(opened,copy.text,slot.role);
   if(edited)workText(box,"В редакторе есть ещё одна версия с вашими текущими правками. Она показана ниже и тоже будет сохранена в истории при выборе.","p","work-warning");
@@ -6974,11 +7093,13 @@ function setupNotebookUI(){
     .workbench-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
     .workbench-head h2{margin:0;font-size:16px}#workbenchContent{padding:16px;overflow:auto;min-height:0}
     #workbench .btn{font:12px var(--ui);padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}#workbench .btn:disabled{opacity:.5;cursor:default}
-    #workbench :focus-visible{outline:2px solid var(--accent);outline-offset:2px}.work-hint{color:var(--ink-soft);font-size:12px;margin:0 0 14px}
+    #workbench .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}#workbench :focus-visible{outline:2px solid var(--accent);outline-offset:2px}.work-hint{color:var(--ink-soft);font-size:12px;margin:0 0 14px}
     .work-card{border-top:1px solid var(--line);padding:12px 0}.work-card summary{cursor:pointer}.work-card p{margin:8px 0}
     .work-preview{white-space:pre-wrap;overflow-wrap:anywhere;font:17px/1.7 var(--ru);max-height:280px;overflow:auto;padding:10px;background:var(--bg)}
     #draftConflictNotice{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 14px;background:var(--question-bg);border-bottom:1px solid var(--question-line);color:var(--question-ink);font:12px/1.5 var(--ui)}
     #draftConflictNotice[hidden]{display:none}#draftConflictNotice span{flex:1 1 280px}
+    #reviewMigrationNotice{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--line);color:var(--ink);font:12px/1.5 var(--ui)}
+    #reviewMigrationNotice[hidden]{display:none}#reviewMigrationNotice span{flex:1 1 280px}
     .draft-difference{padding:16px 0;border-top:1px solid var(--line);margin-top:14px}.draft-fragment mark{background:var(--question-bg);color:inherit;border-radius:2px}
     #workbench .draft-fragment{max-height:360px}
     .work-answer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;unicode-bidi:plaintext}
@@ -6998,9 +7119,11 @@ function setupNotebookUI(){
   panel.innerHTML='<div class="workbench-head"><h2 id="workbenchTitle"></h2><button id="workbenchClose" class="btn" aria-label="Закрыть панель">Закрыть</button></div><div id="workbenchContent"></div>';
   document.body.append(panel);$("workbenchClose").onclick=closeWorkbench;
   const notice=document.createElement("div");notice.id="draftConflictNotice";notice.hidden=true;notice.setAttribute("role","status");els.panes.before(notice);
+  const migration=document.createElement("div");migration.id="reviewMigrationNotice";migration.hidden=true;migration.setAttribute("role","status");els.panes.before(migration);
   document.addEventListener("keydown",e=>{if(e.key==="Escape" && panel.open){e.preventDefault();e.stopImmediatePropagation();closeWorkbench();}},true);
   const menu=$("appMenu").querySelector(".menu-content");
   workButton("Черновики и история…",notebookShowHistory,menu);
+  workButton("Перенести старые отметки проверки…",showReviewMigration,menu).id="reviewMigrationMenu";
   const hint=workText(menu,"Черновик сохраняется в этом браузере","div","menu-label");hint.id="draftSafety";
   document.addEventListener("input",e=>{if(e.target.matches(".editor"))notebookCapture();});
   document.addEventListener("selectionchange",()=>{if(state.slots.some(s=>s.editor===document.activeElement)){notebookBookmark();notebookPersist();}});
@@ -7140,33 +7263,26 @@ function reviewStateChanged(){
 function reviewDecorateEditors(){for(const role of PAIR_ROLES){const s=alignmentSlot(role);if(s)updateBackdrop(s);}}
 function workUnreview(){
   const p=workPair();if(!p)return;
-  // Явное снятие в браузере имеет приоритет и над старой отметкой в файле.
-  notebook.data.reviews[workPairKey(p)]=false;notebookPersist();reviewStateChanged();
-  toast("Пара возвращена к проверке");
+  if(reviewSet(p,false))toast("Пара возвращена к проверке. «Сохранить» передаст это в файл");
 }
 function workUnreviewSection(){
-  const book=notebook.data,label=state.current?.label;
-  if(!book || label==null){toast("Сначала откройте раздел");return;}
-  const keys=new Set();
-  // Сбрасываем также старые снимки этого раздела: возврат текста через Ctrl+Z
-  // не должен неожиданно вернуть зелёную отметку из прежнего прохода.
-  for(const key of Object.keys(book.reviews)){
-    try{const parts=JSON.parse(key);if(Array.isArray(parts)&&parts[0]===label)keys.add(key);}catch{}
+  const book=notebook.data,label=state.current?.label,slot=alignmentSlot("translation");
+  if(!book || label==null || !slot){toast("Сначала откройте раздел");return;}
+  // Все строки отметок раздела, включая устаревшие, убираются одной native-правкой.
+  // Для «Отменить сброс» запоминаем, какой текст пар был проверен.
+  const docs=reviewLiveDocs(),previous=[];
+  for(const entry of reviewCatalogue().entries){
+    const p=workPair(entry);if(p&&entry.reviewed)previous.push({id:p.id||null,hash:reviewHash(reviewPairText(docs,p.picks))});
   }
-  for(const entry of reviewCatalogue().entries){const p=workPair(entry);if(p)keys.add(workPairKey(p));}
-  for(const role of PAIR_ROLES){
-    for(const s of alignmentSectors(role))if(s.id)keys.add(workPairKey({label,id:s.id}));
-    for(const m of (alignmentSlot(role)?.editor.value||"").matchAll(/<!--\s*vychitka-reviewed\s+(s\d+)\s+[a-f0-9]+\s*-->/g))keys.add(workPairKey({label,id:m[1]}));
-  }
-  const previous=new Map();
-  for(const key of keys)if(book.reviews[key]!==false){previous.set(key,book.reviews[key]);book.reviews[key]=false;}
-  notebookPersist();reviewStateChanged();
+  const edits=reviewMarks(docs.translation).all.map(m=>({start:m.start,end:Math.min(docs.translation.text.length,m.end+1),text:""}));
+  if(!reviewApplyEditor(slot,edits))return;
+  reviewStateChanged();
   const box=openWorkbench("Отметки проверки сняты");
   workText(box,`Раздел ${label} · непроверенных пар: ${reviewCatalogue().pending.length}`,"p","work-hint");
-  workText(box,"Можно пройти раздел заново. Тексты, связи абзацев и вопросы сохранены. Отметки проверки хранятся в этом браузере.");
+  workText(box,"Можно пройти раздел заново. Тексты, связи абзацев и вопросы сохранены. Отметки убраны из текста перевода: «Сохранить» запишет это в файл, и на других устройствах раздел тоже станет непроверенным.");
   if(state.current.status==="verified")workText(box,"Общий статус раздела пока «Проверено». Чтобы изменить и его, выберите «Статус → На проверке».","p","work-hint");
   const sameSection=()=>{
-    if(notebook.data===book&&state.current?.label===label)return true;
+    if(notebook.data===book&&state.current?.label===label&&alignmentSlot("translation")===slot)return true;
     toast("Откройте исходный раздел, чтобы продолжить",true);return false;
   };
   const actions=workText(box,"","div","work-actions");
@@ -7177,12 +7293,192 @@ function workUnreviewSection(){
   },actions);start.disabled=!reviewCatalogue().pending.length;
   const undo=workButton("Отменить сброс",()=>{
     if(!sameSection())return;
-    // Если после сброса пару уже проверили, её новую отметку не перезаписываем.
-    for(const [key,value] of previous)if(book.reviews[key]===false){
-      if(value===undefined)delete book.reviews[key];else book.reviews[key]=value;
+    // Возвращаем отметки только парам с прежним текстом; отмеченные после
+    // сброса пары и изменённые абзацы не трогаем.
+    const now=reviewLiveDocs(),back=[];
+    for(const entry of reviewCatalogue().entries){
+      const p=workPair(entry);if(!p||entry.reviewed)continue;
+      const hash=reviewHash(reviewPairText(now,p.picks));
+      if(previous.some(x=>x.hash===hash&&x.id===(p.id||null)))back.push(...reviewMarkEdits(now,p.picks,p.id,true));
     }
-    notebookPersist();closeWorkbench();reviewStateChanged();toast("Прежние отметки проверки возвращены");
-  },actions);undo.disabled=!previous.size;
+    if(back.length&&!reviewApplyEditor(slot,back))return;
+    closeWorkbench();reviewStateChanged();toast(back.length?"Прежние отметки проверки возвращены":"Вернуть нечего: текст пар изменился или они уже отмечены");
+  },actions);undo.disabled=!previous.length;
+}
+/* ---- Перенос прежних браузерных отметок в файлы книги ----
+   До этой версии отметка жила только в notebook.reviews браузера: ключ
+   [раздел, ID, отпечаток оригинала, отпечаток предыдущего абзаца], значение —
+   отпечаток текста обеих сторон или false (снято вручную). Перенос повторяемый:
+   строка ставится только паре с тем же текстом, если в книге её ещё нет.
+   Устаревшие и неоднозначные записи не применяются; записи браузера остаются. */
+function reviewLegacyEntries(){
+  const out=[],add=(reviews,own,from)=>{
+    for(const [key,value] of Object.entries(reviews||{})){
+      let parts;try{parts=JSON.parse(key);}catch{continue;}
+      if(!Array.isArray(parts)||typeof parts[0]!=="string")continue;
+      if(typeof value==="string"||own&&value===false)out.push({key,label:parts[0],value,own,from});
+    }
+  };
+  add(notebook.data?.reviews,true,notebook.id);
+  // Ту же книгу в этом браузере могли открывать иначе (папка ↔ GitHub). Чужие
+  // записи применяются только при точном совпадении текста обеих сторон.
+  try{
+    for(let i=0;i<localStorage.length;i++){
+      const name=localStorage.key(i);
+      if(!name?.startsWith("vychitka.notebook.v1:")||name===notebookKey())continue;
+      try{add(JSON.parse(localStorage.getItem(name)||"null")?.reviews,false,name.slice("vychitka.notebook.v1:".length));}catch{}
+    }
+  }catch{}
+  return out;
+}
+function reviewLegacyOwnCount(){return Object.values(notebook.data?.reviews||{}).filter(v=>typeof v==="string").length;}
+function refreshReviewMigrationNotice(){
+  const notice=$("reviewMigrationNotice");if(!notice)return;
+  const count=state.fs&&notebook.data&&!notebook.data.reviewMigration?reviewLegacyOwnCount():0;
+  notice.hidden=!count;notice.replaceChildren();if(!count)return;
+  workText(notice,`В этом браузере есть прежние отметки проверки (${count}). Они не видны на других устройствах, пока не перенесены в файлы книги.`,"span");
+  workButton("Перенести в книгу…",showReviewMigration,notice,"mini-btn");
+  workButton("Скрыть",()=>{notebook.data.reviewMigration={at:Date.now(),hidden:true};notebookPersist();refreshReviewMigrationNotice();},notice,"mini-btn");
+}
+// Тексты раздела для переноса: открытые окна как есть; иначе свежие файлы.
+async function reviewSectionTexts(b,book){
+  const live=b.label===state.current?.label&&PAIR_ROLES.every(r=>alignmentSlot(r)),texts={},files={};
+  let draft=false;
+  for(const role of PAIR_ROLES){
+    if(live){texts[role]=alignmentSlot(role).editor.value;continue;}
+    const h=role==="source"?b.srcHandle:b.trHandle,k=draftKey(b.label,role);
+    if(book.docs[k]||book.conflictCopies?.[k])draft=true;
+    if(!h){texts[role]="";continue;}
+    const raw=normNL(await state.fs.read(h)),parsed=role==="translation"&&state.mode==="folder"?splitFrontmatter(raw):null;
+    texts[role]=editorBody(parsed?parsed.body:raw,role);files[role]={handle:h,fmLines:parsed?.fmLines||null};
+  }
+  return {texts,files,live,draft};
+}
+function reviewLegacyPlan(label,docs,entries){
+  const pairs=withAlignmentDocs(docs,()=>alignmentPairs().filter(e=>e.source&&e.translation).map(e=>{
+    const picks={source:{from:e.source.from,to:e.source.to},translation:{from:e.translation.from,to:e.translation.to}};
+    const id=alignmentPairId(picks)||null;
+    if(!id&&!alignmentIsOrderedPair(picks))return null;
+    const slice=r=>docs[r].text.slice(docs[r].sectors[picks[r].from].leadStart,docs[r].sectors[picks[r].to].end);
+    const source=slice("source"),secs=docs.source.sectors,i=picks.source.from;
+    const before=i?docs.source.text.slice(secs[i-1].leadStart,secs[i-1].end):"";
+    return {picks,id,keys:[...(id?[workPairKey({label,id})]:[]),workPairKey({label,id:null,source,before})],
+      snapshot:workPairSnapshot({source,translation:slice("translation")}),reviewed:reviewPairValid(docs,picks,id)};
+  }).filter(Boolean));
+  const transfer=new Set(),already=new Set(),unmarked=new Set(),sources=new Set();let stale=0,ambiguous=0;
+  for(const e of entries){
+    const matches=pairs.filter(p=>p.keys.includes(e.key));
+    if(e.value===false){for(const p of matches)if(p.reviewed)unmarked.add(p);continue;}
+    const valid=matches.filter(p=>p.snapshot===e.value);
+    if(!valid.length){if(e.own)stale++;continue;}
+    if(valid.every(p=>p.reviewed)){for(const p of valid)already.add(p);continue;}
+    // Одинаковые оригинал, предыдущий абзац и перевод: неизвестно, какую пару проверяли.
+    if(valid.length>1){ambiguous++;continue;}
+    transfer.add(valid[0]);if(!e.own)sources.add(e.from);
+  }
+  for(const p of [...transfer,...already])unmarked.delete(p);
+  return {transfer:[...transfer],already:already.size,stale,ambiguous,unmarked:[...unmarked],sources};
+}
+function reviewPlanEdits(docs,pairs,reviewed){return pairs.flatMap(p=>reviewMarkEdits(docs,p.picks,p.id,reviewed));}
+// Запись одного раздела. Открытый раздел меняется в редакторе (с native undo) и
+// сохраняется обычным путём, только если в нём не было других несохранённых правок.
+async function reviewWriteSection(s,pairs,reviewed){
+  const b=s.block;
+  if(s.read.live){
+    if(state.current?.label!==b.label||PAIR_ROLES.some(r=>alignmentSlot(r)?.editor.value!==s.read.texts[r]))
+      return {error:"текст раздела изменился после поиска — повторите перенос"};
+    const clean=PAIR_ROLES.every(r=>!slotDirty(alignmentSlot(r)));
+    if(!reviewApplyEditor(alignmentSlot("translation"),reviewPlanEdits(s.docs,pairs,reviewed)))return {error:"редактор не принял правку"};
+    reviewStateChanged();
+    if(!clean||!alignmentSlot("translation").fileHandle)return {unsaved:true};
+    await saveTranslation(alignmentSlot("translation"));
+    return slotDirty(alignmentSlot("translation"))?{error:"не удалось записать файл; отметки остались в редакторе"}:{written:true};
+  }
+  if(s.read.draft)return {error:"есть несохранённые правки — откройте раздел, сохраните его и повторите перенос"};
+  const fresh=await reviewSectionTexts(b,notebook.data);
+  if(PAIR_ROLES.some(r=>fresh.texts[r]!==s.read.texts[r]))return {error:"файл изменился после поиска — повторите перенос"};
+  // Меняются только служебные строки; прежний текст восстанавливается их удалением.
+  const body=reviewApplyText(fresh.texts.translation,reviewPlanEdits(s.docs,pairs,reviewed)),file=fresh.files.translation;
+  await writeFile(file.handle,state.mode==="folder"?buildTranslation(file.fmLines,body):body);
+  return {written:true};
+}
+async function showReviewMigration(){
+  const book=notebook.data,workspace=notebook.id;
+  if(!book||!state.fs||!state.blocks.some(b=>!b.header)){toast("Сначала откройте книгу",true);return;}
+  const box=openWorkbench("Перенос отметок проверки в книгу",true);
+  workText(box,"Раньше отметки «Проверено» хранились только в этом браузере. Перенос записывает их строками в файлы перевода. После этого их видно на телефоне и других устройствах, которые открывают ту же сохранённую версию.","p","work-hint");
+  const status=workText(box,"Ищу отметки…","p","work-hint");status.id="reviewMigrationStatus";status.setAttribute("role","status");
+  const report=workText(box,"","div");report.id="reviewMigrationReport";
+  const alive=()=>book===notebook.data&&workspace===notebook.id&&status.isConnected&&$("workbench").open;
+  const entries=reviewLegacyEntries(),byLabel=new Map();
+  for(const e of entries)byLabel.set(e.label,[...(byLabel.get(e.label)||[]),e]);
+  const sections=[];
+  for(const b of state.blocks.filter(b=>!b.header&&byLabel.has(b.label))){
+    if(!alive())return;
+    status.textContent=`Проверяю раздел ${b.label}…`;
+    try{
+      const read=await reviewSectionTexts(b,book);if(!alive())return;
+      const docs=reviewDocs(read.texts);
+      sections.push({block:b,read,docs,plan:reviewLegacyPlan(b.label,docs,byLabel.get(b.label))});
+    }catch(e){sections.push({block:b,error:"раздел не прочитан: "+e.message});}
+  }
+  if(!alive())return;
+  const known=new Set(state.blocks.map(b=>b.label));
+  const lost=entries.filter(e=>e.own&&typeof e.value==="string"&&!known.has(e.label)).length;
+  const sum=f=>sections.reduce((n,s)=>n+(s.plan?f(s.plan):0),0);
+  const total={transfer:sum(p=>p.transfer.length),already:sum(p=>p.already),stale:sum(p=>p.stale),ambiguous:sum(p=>p.ambiguous),unmarked:sum(p=>p.unmarked.length)};
+  const render=(results=new Map())=>{
+    report.replaceChildren();
+    const list=workText(report,"","div","work-card");
+    for(const s of sections){
+      const p=s.plan,r=results.get(s);
+      const parts=s.error?[s.error]:[
+        p.transfer.length?`перенести: ${p.transfer.length}`:"",p.already?`уже в книге: ${p.already}`:"",
+        p.stale?`текст изменился после проверки: ${p.stale}`:"",p.ambiguous?`неоднозначно: ${p.ambiguous}`:"",
+        p.unmarked.length?`в книге отмечено, в браузере снято: ${p.unmarked.length}`:""].filter(Boolean);
+      if(!parts.length)continue;
+      const row=workText(list,`${s.block.label}${s.block.title?" · "+s.block.title:""} — ${parts.join(" · ")}`,"p");
+      if(s.read?.draft&&p?.transfer.length)workText(row," · есть несохранённые правки в этом браузере","span","work-warning");
+      if(r)workText(row,` → ${r.error?r.error:r.unsaved?"добавлено в редактор, нажмите «Сохранить»":"записано в файл"}`,"span",r.error?"work-warning":"work-success");
+    }
+    if(!list.childNodes.length)workText(list,"В книге нет разделов с прежними отметками этого браузера.","p");
+    if(lost)workText(report,`Записей для разделов, которых больше нет в книге: ${lost}. Они не переносятся.`,"p","work-hint");
+    if(total.stale)workText(report,"«Текст изменился» — после проверки абзац или его оригинал правили; такая пара требует новой проверки, отметка не ставится.","p","work-hint");
+    if(total.ambiguous)workText(report,"«Неоднозначно» — несколько одинаковых пар подряд с одинаковым текстом. Неизвестно, какую из них проверяли; отметьте нужную вручную в фокусе.","p","work-hint");
+    if(total.unmarked)workText(report,"«В браузере снято» — в книге стоит отметка, а в этом браузере её когда-то сняли. Главное — книга; если пару нужно перепроверить, снимите отметку кнопкой ниже.","p","work-hint");
+  };
+  const done=new Map();render(done);
+  const sourcesFrom=new Set(sections.flatMap(s=>s.plan?[...s.plan.sources]:[]));
+  status.textContent=total.transfer
+    ? `Можно перенести отметок: ${total.transfer}. Уже в книге: ${total.already}.`+(sourcesFrom.size?" Часть найдена в другой рабочей копии этой книги в браузере и совпадает с текстом дословно.":"")
+    : total.already?`Все действительные отметки уже в книге: ${total.already}. Повторный перенос ничего не добавит.`:"Отметок для переноса нет.";
+  const actions=workText(box,"","div","work-actions");
+  const run=async(reviewed,button)=>{
+    if(!alive())return;
+    if(!(await ensureWritable())){toast("Нет прав на запись",true);return;}
+    for(const b of actions.querySelectorAll("[data-review-run]"))b.disabled=true;
+    let written=0,marks=0,unsaved=false,failed=0;
+    for(const s of sections){
+      const pairs=reviewed?s.plan?.transfer:s.plan?.unmarked;if(!pairs?.length)continue;
+      if(!alive())return;
+      status.textContent=`Записываю раздел ${s.block.label}…`;
+      let result;
+      try{result=await reviewWriteSection(s,pairs,reviewed);}
+      catch(e){result={error:"не записано: "+e.message};}
+      done.set(s,result);
+      if(result.error)failed++;else{marks+=pairs.length;if(result.unsaved)unsaved=true;else written++;}
+    }
+    if(!alive())return;
+    if(reviewed)book.reviewMigration={at:Date.now(),moved:marks};
+    notebookPersist();refreshReviewMigrationNotice();reviewStateChanged();render(done);
+    status.textContent=(reviewed?`Перенесено отметок: ${marks}. `:`Снято отметок в книге: ${marks}. `)+`Записано файлов: ${written}.`
+      +(unsaved?" Открытый раздел изменён в редакторе — нажмите «Сохранить».":"")
+      +(failed?` Не удалось: ${failed} — см. причины ниже. Перенос можно повторить, дублей не будет.`:"");
+    button.textContent="Готово";
+  };
+  if(total.transfer){const b=workButton(`Перенести отметки (${total.transfer})`,()=>run(true,b),actions,"btn primary");b.id="reviewMigrationRun";b.dataset.reviewRun="";}
+  if(total.unmarked){const b=workButton(`Снять в книге отметки, снятые в браузере (${total.unmarked})`,()=>run(false,b),actions);b.id="reviewMigrationUnmark";b.dataset.reviewRun="";}
+  workButton("Закрыть",closeWorkbench,actions);
 }
 function workPair(picks = alignment.picks){
   if(!state.current || !(alignmentPairId(picks) || alignmentIsOrderedPair(picks))) return null;
@@ -7194,7 +7490,7 @@ function workPair(picks = alignment.picks){
   const secs=alignmentSectors("source"),full=alignmentSlot("source").editor.value;
   const before=index ? full.slice(secs[index-1].leadStart,secs[index-1].end) : "";
   return {workspace:notebook.id,label:state.current.label,id:alignmentPairId(picks),source,translation,before,index,
-    translationIndex:picks.translation.from,ranges};
+    translationIndex:picks.translation.from,ranges,picks:Object.fromEntries(PAIR_ROLES.map(r=>[r,{from:picks[r].from,to:picks[r].to}]))};
 }
 function workFingerprint(text){
   let a=2166136261,b=2246822507;
@@ -7204,10 +7500,9 @@ function workFingerprint(text){
 function workPairKey(p){return JSON.stringify([p.label,p.id||"",p.id?"":workFingerprint(p.source),p.id?"":workFingerprint(p.before)]);}
 function workPairSnapshot(p){return workFingerprint(JSON.stringify([p.source,p.translation]));}
 function workPairReviewed(p){
-  if(p && notebook.data?.reviews[workPairKey(p)]===false)return false;
   // Проверка абзаца и открытый вопрос независимы. Вопросы блокируют только setStatus("verified").
-  return !!p &&
-    (p.id && alignmentReviewed(p.id) || notebook.data?.reviews[workPairKey(p)]===workPairSnapshot(p));
+  // Состояние берётся только из текста книги; прежние записи браузера его не меняют.
+  return !!p?.picks && reviewPairValid(reviewLiveDocs(),p.picks,p.id);
 }
 function workPairNote(p){
   if(!p)return null;
@@ -7223,7 +7518,7 @@ function refreshWorkFocus(){
   const p=workPair(),reviewed=workPairReviewed(p),note=workPairNote(p);
   $("focusReview").disabled=!p;$("focusReview").textContent=reviewed?"✓ Проверено →":"Проверено →";
   $("focusQuestion").disabled=!p;$("focusQuestion").textContent=note&&!note.resolved?"Есть вопрос ●":"Есть вопрос";
-  $("focusReview").title="Отметить эту пару проверенной и перейти к следующей. Вопросы остаются открытыми и блокируют статус всего раздела. Изменение текста снимает отметку.";
+  $("focusReview").title="Отметить эту пару проверенной и перейти к следующей. Отметка записывается в перевод и после «Сохранить» видна на других устройствах. Вопросы остаются открытыми и блокируют статус всего раздела. Изменение текста снимает отметку.";
   const catalog=reviewCatalogue(),complete=reviewView.onlyPending && catalog.entries.length>0 && !catalog.pending.length;
   document.body.classList.toggle("reviewed-focus",reviewed && alignment.mode==="focus");
   if(alignment.mode==="focus"){
@@ -7250,8 +7545,7 @@ function refreshWorkFocus(){
   }
 }
 function workReviewNext(){
-  const p=ensureWorkPair();if(!p)return;
-  notebook.data.reviews[workPairKey(p)]=workPairSnapshot(p);notebookPersist();reviewStateChanged();
+  const p=ensureWorkPair();if(!p||!reviewSet(p,true))return;
   if(reviewView.onlyPending){
     if(reviewCatalogue().pending.length)reviewNavigate(1,true);
     else toast("Все пары этого раздела проверены");
@@ -7805,7 +8099,7 @@ function aiPairAccept(keys){
   if(!proposal || !aiPairCurrent(proposal.snapshot)){toast("Текст изменился. Запросите новые предложения",true);return;}
   const rows=proposal.rows.filter(p=>keys.includes(p.key)&&p.status==="pending");if(!rows.length)return;
   try{aiPairValidate(proposal.rows.filter(p=>p.status==="pending"),proposal.snapshot);}catch(e){toast(e.message,true);return;}
-  const previous=alignment.undo,values={...proposal.snapshot.texts},notes=[],reviews=[];
+  const previous=alignment.undo,values={...proposal.snapshot.texts},notes=[];
   const untouched=alignmentPairs().filter(p=>!rows.some(row=>PAIR_ROLES.some(r=>p[r]&&p[r].from<=row[r].to&&p[r].to>=row[r].from)))
     .map(picks=>({picks,pair:workPair(picks)})).filter(p=>p.pair);
   // Связь вопроса переносим по точному старому оригиналу, даже если порядок перевода уже сдвинулся.
@@ -7826,8 +8120,7 @@ function aiPairAccept(keys){
   }
   alignmentApply(values,"Принятие пар ИИ");
   for(const row of rows){
-    const pair=workPair(row),key=workPairKey(pair);
-    reviews.push({key,had:Object.hasOwn(notebook.data.reviews,key),before:notebook.data.reviews[key]});notebook.data.reviews[key]=false;
+    const pair=workPair(row);
     for(const noteId of row.noteIds){
       const n=notebook.data.notes.find(n=>n.id===noteId);if(!n)continue;
       notes.push({id:n.id,before:structuredClone(n.pair),after:structuredClone(pair)});n.pair=structuredClone(pair);
@@ -7835,24 +8128,21 @@ function aiPairAccept(keys){
     delete row.noteIds;row.status="accepted";row.selected=false;
   }
   // Якорь после заголовка может изменить «предыдущий оригинал» в ключе соседней
-  // старой пары. Её текст не менялся: сохраняем отметку и привязку вопросов.
+  // старой пары. Её текст не менялся: сохраняем привязку вопросов. Отметка
+  // проверки стоит в тексте перевода и от ключа не зависит.
   for(const old of untouched){
     const after=workPair(old.picks);if(!after || after.source!==old.pair.source || after.translation!==old.pair.translation)continue;
     const beforeKey=workPairKey(old.pair),afterKey=workPairKey(after);if(beforeKey===afterKey)continue;
-    if(Object.hasOwn(notebook.data.reviews,beforeKey)){
-      reviews.push({key:afterKey,had:Object.hasOwn(notebook.data.reviews,afterKey),before:notebook.data.reviews[afterKey]});
-      notebook.data.reviews[afterKey]=notebook.data.reviews[beforeKey];
-    }
     for(const n of notebook.data.notes)if(workPairKey(n.pair)===beforeKey){notes.push({id:n.id,before:structuredClone(n.pair),after:structuredClone(after)});n.pair=structuredClone(after);}
   }
   const beforeSnapshot=proposal.snapshot;proposal.snapshot=aiPairSnapshot();
-  Object.assign(alignment.undo,{kind:"ai-pairs",previous,notes,reviews,proposal,keys:rows.map(r=>r.key),beforeSnapshot});
+  Object.assign(alignment.undo,{kind:"ai-pairs",previous,notes,proposal,keys:rows.map(r=>r.key),beforeSnapshot});
   notebookPersist();notebookCapture();reviewStateChanged();
-  toast(`Закреплено пар: ${rows.length}. Они ещё не проверены. «Сохранить всё» запишет связи в оба файла`);
+  const checked=rows.filter(row=>workPairReviewed(workPair(row))).length;
+  toast(`Закреплено пар: ${rows.length}. ${checked?`Проверены прежде: ${checked}, их текст не менялся.`:"Они ещё не проверены."} «Сохранить всё» запишет связи в оба файла`);
 }
 function aiPairUndo(undo){
   alignmentApply(undo.before,"Отмена принятия пар ИИ");
-  for(const r of undo.reviews){if(r.had)notebook.data.reviews[r.key]=r.before;else delete notebook.data.reviews[r.key];}
   for(const patch of undo.notes){const n=notebook.data.notes.find(n=>n.id===patch.id);if(n&&workPairKey(n.pair)===workPairKey(patch.after))n.pair=structuredClone(patch.before);}
   for(const row of undo.proposal.rows)if(undo.keys.includes(row.key)){row.status="pending";row.selected=false;delete row.id;}
   undo.proposal.snapshot=undo.beforeSnapshot;alignment.picks=undo.picks;

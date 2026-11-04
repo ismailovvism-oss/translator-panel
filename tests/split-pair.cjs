@@ -33,12 +33,15 @@ const ru='# Русский заголовок\n\nПервое предложен
   async function split(){await page.locator('#focusWorkMenu > summary').click();await page.locator('#focusSplitPair').click();}
   await fixture();
   await page.evaluate(()=>{
-   for(const entry of reviewCatalogue().entries){const p=workPair(entry);notebook.data.reviews[workPairKey(p)]=workPairSnapshot(p);}
+   for(const entry of reviewCatalogue().entries)reviewSet(workPair(entry),true);
    const next=workPair(reviewCatalogue().entries[1]);notebook.data.notes.push({id:'next',pair:next,text:'Вопрос к следующему',resolved:true});
    reviewStateChanged();
   });
+  // Review lines sit before each pair; the split keeps them in place.
+  const reviewedTexts=await texts();assert.equal(reviewedTexts[0],ar);
+  assert.equal(await page.evaluate(t=>reviewStripMarks(t),reviewedTexts[1]),ru);
   await carets();await split();
-  assert.deepEqual(await texts(),[ar.replace(' ثَانِي','\n\nثَانِي'),ru.replace(' Второе','\n\nВторое')]);
+  assert.deepEqual(await texts(),[ar.replace(' ثَانِي','\n\nثَانِي'),reviewedTexts[1].replace(' Второе','\n\nВторое')]);
   let list=await pairs();assert.equal(list.length,3);assert.deepEqual(list.map(p=>p.reviewed),[false,false,true]);
   assert.equal(list[0].p.id,null);assert.match(list[0].p.translation,/^# Русский заголовок/);
   assert.ok(!list[1].p.translation.includes('#'));
@@ -48,7 +51,7 @@ const ru='# Русский заголовок\n\nПервое предложен
   const splitTexts=await texts();
   // Undo regular typing first, then undo/redo the split on both sides together.
   await page.keyboard.insertText('Правка. ');await page.keyboard.press('Control+z');assert.deepEqual(await texts(),splitTexts);
-  await page.keyboard.press('Control+z');assert.deepEqual(await texts(),[ar,ru]);
+  await page.keyboard.press('Control+z');assert.deepEqual(await texts(),reviewedTexts);
   assert.deepEqual((await pairs()).map(p=>p.reviewed),[true,true]);
   await page.keyboard.press('Control+Shift+z');assert.deepEqual(await texts(),splitTexts);
   assert.deepEqual((await pairs()).map(p=>p.reviewed),[false,false,true]);
@@ -56,7 +59,7 @@ const ru='# Русский заголовок\n\nПервое предложен
   await page.locator('#focusNext').click();await carets('ثَالِثُ','Третье');await split();
   const twice=await texts();assert.equal((await pairs()).length,4);
   await page.keyboard.press('Control+z');assert.deepEqual(await texts(),splitTexts);
-  await page.keyboard.press('Control+z');assert.deepEqual(await texts(),[ar,ru]);
+  await page.keyboard.press('Control+z');assert.deepEqual(await texts(),reviewedTexts);
   await page.keyboard.press('Control+y');assert.deepEqual(await texts(),splitTexts);
   await page.keyboard.press('Control+y');assert.deepEqual(await texts(),twice);
   // Chromium has a document-wide undo stack: a later edit in another field

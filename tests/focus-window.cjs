@@ -45,10 +45,13 @@ const ru='## Заголовок раздела\n\nЕдинобожие — ос�
    assert.deepEqual(deco,{shadow:'none',line:'none'});
   }
   await shot('unified-reviewed-focus');
+  // The review is one service line in the translation; the paragraph text itself is unchanged.
+  const reviewed=await page.evaluate(()=>alignmentSlot('translation').editor.value);
+  assert.equal(await page.evaluate(t=>reviewStripMarks(t),reviewed),ru);assert.match(reviewed,/^<!-- vychitka-reviewed [a-f0-9]{16} -->\n## Заголовок/);
   // Editing, native undo and paragraph movement keep the same textarea and text.
   await page.evaluate(()=>{const s=alignmentSlot('translation'),r=alignmentRange('translation');s.editor.focus();s.editor.setSelectionRange(r[1],r[1]);});
   await page.keyboard.insertText(' Правка.');await page.keyboard.press('Control+z');await settle();
-  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),ru);
+  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),reviewed);
   assert.equal(await page.evaluate(()=>alignmentSlot('source').editor.value),ar);
   assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor===oldEditor),true);
   await page.locator('#focusNext').click();await settle();assert.equal(await page.evaluate(()=>alignment.picks.translation.from),1);

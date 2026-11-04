@@ -66,6 +66,9 @@ final class BookSmoke {
             t.check(Arrays.equals(read(files,source).getBytes(StandardCharsets.UTF_8),original.getBytes(StandardCharsets.UTF_8)),"Arabic source bytes untouched by Russian save");
             apply(call("review",BookController.obj("reviewed",true)));
             t.check(t.a.books.current.getBoolean("reviewed"),"Review state reaches native editor");
+            apply(call("save",new JSONObject()));
+            t.check(read(files,translation).contains("<!-- vychitka-reviewed s001 "),"Review line saved into the folder file");
+            t.check(Arrays.equals(read(files,source).getBytes(StandardCharsets.UTF_8),original.getBytes(StandardCharsets.UTF_8)),"Arabic source bytes untouched by review");
             t.screenshot("06-reviewed");
             apply(call("pending",BookController.obj("enabled",true)));
             t.check(!t.a.books.current.getString("key").equals(first.getString("key")),"Pending filter jumps past reviewed pair");

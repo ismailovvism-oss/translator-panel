@@ -103,7 +103,7 @@ function parseBody(body) {
     const sm = l.trim().match(SECTOR_RE);
     if (sm) { flush(); pendingId = sm[1].toLowerCase(); continue; }
     // Отметка вычитки служебная: в опубликованный текст не попадает.
-    if (/^<!--\s*vychitka-reviewed\s+s\d+\s+[a-f0-9]+\s*-->$/.test(l.trim())) { flush(); continue; }
+    if (/^<!--\s*vychitka-reviewed(?:\s+s\d+)?\s+[a-f0-9]+\s*-->$/.test(l.trim())) { flush(); continue; }
     const hm = l.match(/^(#{1,6})\s+(.*)$/);
     // Заголовок — самостоятельный, тут же закрытый блок. Сектором он НЕ становится
     // (см. convert): прицепляется к следующему текст-сектору как часть того же sNNN,

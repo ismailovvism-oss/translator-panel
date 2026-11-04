@@ -19,7 +19,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
     {label:'other',title:'Другой раздел',status:'draft',srcHandle:'ar2',trHandle:'ru2'}];
    await openBlock(state.blocks[0]);focusPick('translation',0);alignmentMode('focus');
    const p=workPair();notebook.data.notes.push({id:'n1',pair:p,text:'Как лучше передать «основа»?',resolved:false});
-   notebook.data.reviews[workPairKey(p)]=workPairSnapshot(p);notebookPersist();reviewStateChanged();
+   reviewSet(p,true);notebookPersist();
    window.sourceBefore=alignmentSlot('source').editor.value;window.translationBefore=alignmentSlot('translation').editor.value;
    window.originalEditor=alignmentSlot('translation').editor;
    localStorage.setItem('vychitka-api-key','sk-or-v1-isolated-test');
@@ -78,7 +78,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   assert.equal(await page.evaluate(()=>Object.values(notebook.data.questionAnswers).some(a=>a.model==='test/cancel')),false);
   // Questions remain accessible after every pair is green and pending view is empty.
   await page.locator('#workbenchClose').click();await page.evaluate(()=>{
-   for(const entry of reviewCatalogue().entries){const p=workPair(entry);if(p)notebook.data.reviews[workPairKey(p)]=workPairSnapshot(p);}
+   for(const entry of reviewCatalogue().entries){const p=workPair(entry);if(p)reviewSet(p,true);}
    reviewStateChanged();setReviewFilter(true);
   });
   assert.equal(await page.locator('#focusComplete').isVisible(),true);

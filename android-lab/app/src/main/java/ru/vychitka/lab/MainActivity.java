@@ -318,6 +318,8 @@ public class MainActivity extends Activity {
 
     void showPanel(String next) {
         if (books != null) books.clearList();
+        // Already in the editor: no new focus, selection or keyboard request.
+        if (next.equals("editor") && panel.equals("editor")) { renderPeek(); return; }
         held = false;
         if (panel.equals("editor")) {
             ruStart = russian.getSelectionStart();

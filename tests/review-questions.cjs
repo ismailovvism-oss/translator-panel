@@ -38,7 +38,8 @@ const ar='التَّوْحِيدُ أَصْلٌ.',ru='Единобожие — �
    assert.equal(await page.evaluate(()=>reviewCatalogue().pending.length),0,id+' excluded from pending paragraphs');
    assert.equal(await page.evaluate(()=>alignmentSlot('source').editor.value===originalSource),true,id+' exact Arabic');
    assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor===originalEditor),true,id+' same editor');
-   if(action==='focus')assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value===originalTranslation),true);
+   // Both buttons add one service line; the paragraph text stays exactly the same.
+   assert.equal(await page.evaluate(()=>reviewStripMarks(alignmentSlot('translation').editor.value)===originalTranslation),true,id+' only a review line added');
    if(question==='note'){
     assert.equal(await page.evaluate(()=>workPairNote(workPair()).resolved),false);
     await page.evaluate(()=>showQuestionQueue());

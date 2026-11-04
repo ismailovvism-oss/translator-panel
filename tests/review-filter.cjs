@@ -25,12 +25,14 @@ const translation='## Заголовок\n\nПервый перевод.\n\nВт
   for(const index of [0,2,4]){await pick(index);await page.locator('#focusReview').click();}
   assert.deepEqual(await counts(),{total:5,remaining:2});
   assert.equal(await page.evaluate(()=>alignmentSlot('source').editor.value),source);
-  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),translation);
+  // Each review is one service line before its paragraph; the paragraph texts are unchanged.
+  assert.equal(await page.evaluate(()=>reviewStripMarks(alignmentSlot('translation').editor.value)),translation);
+  assert.equal(await page.evaluate(()=>(alignmentSlot('translation').editor.value.match(/^<!-- vychitka-reviewed [a-f0-9]{16} -->$/gm)||[]).length),3);
   assert.equal(await page.locator('[data-role="source"] .bd-reviewed').count(),3);
   assert.equal(await page.locator('[data-role="translation"] .bd-reviewed').count(),3);
   // Backdrop decoration cannot add text nodes or move textarea offsets/Arabic marks.
   assert.equal(await page.evaluate(()=>alignmentSlot('source').backdrop.textContent),source);
-  assert.equal(await page.evaluate(()=>alignmentSlot('translation').backdrop.textContent),translation);
+  assert.equal(await page.evaluate(()=>alignmentSlot('translation').backdrop.textContent===alignmentSlot('translation').editor.value),true);
   await page.evaluate(()=>alignmentMode('off'));
   await shot('reviewed-paragraphs');
   await page.locator('#alignmentBtn').click();await page.locator('[data-pair-mode=rows]').click();
@@ -74,7 +76,7 @@ const translation='## Заголовок\n\nПервый перевод.\n\nВт
   await page.keyboard.press('Control+z');
   assert.deepEqual(await counts(),{total:5,remaining:0});
   assert.equal(await page.locator('[data-role="source"] .bd-reviewed').count(),5);
-  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),translation);
+  assert.equal(await page.evaluate(()=>reviewStripMarks(alignmentSlot('translation').editor.value)),translation);
   // Questions have their own queue and do not invalidate a reviewed paragraph.
   await pick(2);await page.evaluate(()=>showPairQuestion());await page.locator('#pairQuestionText').fill('Уточнить смысл.');
   assert.deepEqual(await counts(),{total:5,remaining:0});

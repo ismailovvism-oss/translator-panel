@@ -32,7 +32,9 @@
     alignment.picks = clone({source: u.entry.source, translation: u.entry.translation});
     alignment.workRole = u.entry.translation ? 'translation' : 'source';
     const ed = alignmentSlot('translation')?.editor;
-    session = {...u, label: state.current.label, workspace: notebook.id,
+    // Bounds are looked up by key on every use: a review line or an edit of a
+    // neighbouring paragraph shifts document positions.
+    session = {key: u.key, label: state.current.label, workspace: notebook.id,
       text: ed && u.index >= 0 ? ed.value.slice(u.from,u.to) : ''};
     if (ed && u.index >= 0) { ed.setSelectionRange(u.from,u.from); state.lastEditor = ed; }
     localStorage.setItem(locationKey(), u.key);
@@ -51,7 +53,8 @@
     if (!active) return {active:false, chapters:state.blocks.filter(b=>!b.header).map(b=>({label:b.label,title:b.title||b.label})), mode:state.mode,
       draft:draftFromNative && state.current?.draft ? {text:alignmentSlot('translation')?.editor.value||'',source:alignmentSlot('source')?.editor.value||''} : null};
     const all = units(), u = session && all.find(x=>x.key===session.key);
-    const entry = u?.entry, p = entry ? workPair(entry) : null;
+    const entry = u?.entry, p = entry ? workPair(entry) : null, ed = alignmentSlot('translation')?.editor;
+    if (u && ed && u.index >= 0) session.text = ed.value.slice(u.from,u.to);
     const source = p ? cleanOriginal(p.source) : (!entry?.translation && entry?.source
       ? cleanOriginal(alignmentSlot('source').editor.value.slice(...alignmentRange('source',entry))) : '');
     const reviewed = !!p && workPairReviewed(p);
@@ -61,31 +64,39 @@
       total:all.length, reviewed:reviewCatalogue().entries.filter(x=>x.reviewed).length,
       chapters:state.blocks.filter(b=>!b.header).map(b=>({label:b.label,title:b.title||b.label,status:b.status})),
       units:all.map(x=>({key:x.key,preview:x.preview,heading:x.heading||'',reviewed:x.entry.reviewed,paired:x.paired})),
-      current:session ? {key:session.key, text:session.text, source, heading:session.heading||'',
-        position:all.findIndex(x=>x.key===session.key)+1, editable:session.index>=0,
+      current:session ? {key:session.key, text:session.text, source, heading:u?.heading||'',
+        position:all.findIndex(x=>x.key===session.key)+1, editable:!!u && u.index>=0,
         paired:!!p, reviewed, parts:u?.parts||1, part:u?.part||1, questions:entry?.questions?.length||0} : null
     };
   }
+  // An edit may target the previous paragraph: characters typed during a move go
+  // where they were typed. Key and exact previous text are both verified.
   function edit(args) {
-    if (!session || args.workspace!==session.workspace || args.label!==session.label || args.key!==session.key)
+    if (!session || args.workspace!==session.workspace || args.label!==session.label)
       throw new Error('Раздел или абзац уже изменился. Черновик телефона сохранён отдельно.');
-    const slot = alignmentSlot('translation');
-    if (!slot || session.index<0) throw new Error('Нет русского абзаца. Добавьте его в полной вычитке.');
-    const actual = slot.editor.value.slice(session.from,session.to);
-    if (actual !== args.before || session.text !== args.before)
+    const slot = alignmentSlot('translation'), u = units().find(x=>x.key===args.key);
+    if (!slot || !u || u.index<0) throw new Error('Нет русского абзаца. Добавьте его в полной вычитке.');
+    const actual = slot.editor.value.slice(u.from,u.to);
+    if (actual !== args.before)
       throw new Error('Абзац изменился в другом режиме. Откройте историю; черновик телефона сохранён.');
     const text = String(args.text);
     if (text !== actual) {
       alignmentMode('off');
-      if (!replaceEditorRange(slot,session.from,session.to,text)) throw new Error('Не удалось передать правку в документ');
-      session.to = session.from + text.length; session.text = text;
+      if (!replaceEditorRange(slot,u.from,u.to,text)) throw new Error('Не удалось передать правку в документ');
       slot.editor.dispatchEvent(new Event('input',{bubbles:true}));
       // Confirm that the core accepted exactly the submitted string, including Arabic/diacritics.
-      if (slot.editor.value.slice(session.from,session.to)!==text) throw new Error('Правка не совпала с исходным текстом');
+      if (slot.editor.value.slice(u.from,u.from+text.length)!==text) throw new Error('Правка не совпала с исходным текстом');
     }
-    const caret = session.from + Math.min(Math.max(0,args.caret||0), text.length);
-    slot.editor.setSelectionRange(caret,caret); state.lastEditor=slot.editor;
+    if (args.key===session.key) {
+      session.text = text;
+      const caret = u.from + Math.min(Math.max(0,args.caret||0), text.length);
+      slot.editor.setSelectionRange(caret,caret); state.lastEditor=slot.editor;
+    }
     notebookCapture(true);
+  }
+  function sessionPair() {
+    const u = units().find(x=>x.key===session?.key);
+    return u?.paired ? workPair({source:u.entry.source,translation:u.entry.translation}) : null;
   }
   function preparePair() {
     const u = units().find(x=>x.key===session?.key);
@@ -136,9 +147,11 @@
         reviewView.onlyPending=!!args.enabled;notebook.data.onlyPending=reviewView.onlyPending;notebookPersist();
         if(args.enabled){const next=units().find(u=>!u.entry.reviewed);if(next)select(next.key);else toast('Все пары раздела проверены');}break;
       case 'review': {
-        const p=preparePair();
-        notebook.data.reviews[workPairKey(p)]=args.reviewed===false?false:workPairSnapshot(p);
-        notebookPersist();reviewStateChanged();alignmentMode('off');break;
+        // The same review line as on the desktop; an ordinary save carries it to other devices.
+        const p=sessionPair();
+        if(!p)throw new Error('Сначала сопоставьте абзацы в «Сверке».');
+        if(!reviewSet(p,args.reviewed!==false))throw new Error('Не удалось записать отметку проверки');
+        break;
       }
       case 'save': await saveAll();break;
       case 'native': {
@@ -166,6 +179,7 @@
       case 'compare': preparePair();showModelComparison();break;
       case 'glossary': showGlossary();break;
       case 'history': notebookShowHistory();break;
+      case 'migrate': await showReviewMigration();break;
       case 'check': showChapterCheck();break;
       case 'pairing': {
         const u=units().find(x=>x.key===session?.key);
