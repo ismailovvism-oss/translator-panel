@@ -7,7 +7,10 @@ const assets=path.join(__dirname,'../android-lab/app/src/main/assets');
 const fm='---\ntitle: Раздел\nstatus: draft\ncustom: сохранить\n---\n\n';
 const ar='<!-- s001 -->\nالْأَوَّلُ.\n\n<!-- s002 -->\nالثَّانِي.\n\n<!-- s003 -->\nالثَّالِثُ.\n\n<!-- s004 -->\nالرَّابِعُ.\n';
 const ru='<!-- s001 -->\nПервый абзац.\n\n<!-- s002 -->\nВторой абзац.\n\n<!-- s003 -->\nТретий абзац.\n\n<!-- s004 -->\nЧетвёртый абзац.\n';
-const repo=new Map([['source/01.md',{text:ar,sha:'a1'}],['translation/01.md',{text:fm+ru,sha:'r1'}]]);
+const ar2='<!-- s001 -->\nالْأَوَّلُ.\n\n<!-- s002 -->\nالثَّانِي.\n\n<!-- s003 -->\nالثَّالِثُ.\n';
+const ru2='<!-- s001 -->\n## Глава\n\nАбзац со сноской.[^1]\n\n<!-- s002 -->\nДве сноски.[^2] И ещё.[^ed-3]\n\n<!-- s003 -->\nАбзац с областью.[^4]\n\n'+
+ '[^1]: Первая сноска.\n[^2]: Вторая сноска,\nпродолжение.\n[^ed-3]: Редакторская.\n\n<!-- fn4 -->\nСноска-область.\n';
+const repo=new Map([['source/01.md',{text:ar,sha:'a1'}],['translation/01.md',{text:fm+ru,sha:'r1'}],['source/02.md',{text:ar2,sha:'a2'}],['translation/02.md',{text:fm+ru2,sha:'r2'}]]);
 let shas=0;
 async function github(route){
  const req=route.request(),u=new URL(req.url()),method=req.method(),prefix='/repos/fixture/book';
@@ -103,7 +106,36 @@ const computer=change=>{const f=repo.get('translation/01.md');repo.set('translat
   assert.deepEqual([v.current.key,v.current.text],['ru:3','Третий абзац — телефон.'],'phone text kept on return');
   assert.ok((await notices()).some(n=>/изменили на другом устройстве/.test(n)));
   assert.ok(tr().startsWith(fm),'front matter kept');assert.equal(repo.get('source/01.md').text,ar,'Arabic source untouched');
+
+  // Footnotes: opened from their paragraph in the same field, edited, and back.
+  v=await call('chapter',{label:'02'});
+  v=await call('select',{key:'ru:0'});
+  const at2={workspace:v.workspace,label:v.label};
+  assert.deepEqual([v.current.text,v.current.notes,v.current.service],['Абзац со сноской.[^1]',['1'],['<!-- s001 -->','## Глава']]);
+  v=await call('select',{key:'fn:1'});
+  assert.deepEqual([v.current.key,v.current.text,v.current.heading,v.current.note,v.current.parent,v.current.editable,v.current.markdownNote,v.current.service],
+   ['fn:1','Первая сноска.','Сноска 1','1','ru:0',true,true,['[^1]:']]);
+  assert.equal(v.current.source,'الْأَوَّلُ.','the paragraph original stays the context');
+  v=await call('edit',{...at2,key:'fn:1',before:'Первая сноска.',text:'Первая сноска, исправлена.',caret:0});
+  let doc=await page.evaluate(()=>alignmentSlot('translation').editor.value);
+  assert.ok(doc.includes('[^1]: Первая сноска, исправлена.\n[^2]: Вторая')&&doc.includes('Абзац со сноской.[^1]'),'only the footnote text changed');
+  await assert.rejects(call('edit',{...at2,key:'fn:1',before:'Первая сноска, исправлена.',text:'Абзац.\n\nНовый абзац.',caret:0}),/пустой строки/,'a blank line cannot end a Markdown footnote');
+  v=await call('select',{key:'ru:0'});assert.deepEqual([v.current.key,v.current.text],['ru:0','Абзац со сноской.[^1]']);
+  // Two footnotes of one paragraph, a multi-line definition, the next one from a footnote.
+  v=await call('select',{key:'ru:1'});assert.deepEqual(v.current.notes,['2','ed-3']);
+  v=await call('select',{key:'fn:2'});assert.equal(v.current.text,'Вторая сноска,\nпродолжение.');
+  v=await call('select',{key:'fn:ed-3'});assert.deepEqual([v.current.text,v.current.parent,v.current.notes],['Редакторская.','ru:1',['2','ed-3']]);
+  // Arrows from a footnote move between paragraphs relative to its paragraph.
+  v=await call('move',{direction:1});assert.equal(v.current.key,'ru:2');
+  // A «<!-- fn4 -->» region footnote.
+  assert.deepEqual(v.current.notes,['4']);
+  v=await call('select',{key:'fn:4'});assert.deepEqual([v.current.text,v.current.markdownNote,v.current.service],['Сноска-область.',false,['<!-- fn4 -->']]);
+  v=await call('edit',{...at2,key:'fn:4',before:'Сноска-область.',text:'Сноска-область, правка.',caret:0});
+  v=await call('autosave');
+  const ru2Saved=repo.get('translation/02.md').text;
+  for(const part of ['[^1]: Первая сноска, исправлена.','<!-- fn4 -->\nСноска-область, правка.','Абзац со сноской.[^1]','[^ed-3]: Редакторская.'])assert.ok(ru2Saved.includes(part),'footnotes saved: '+part);
+  assert.equal(repo.get('source/02.md').text,ar2);
   assert.deepEqual(errors,[]);
-  console.log('PASS: phone core — saves by itself, merges another paragraph from the computer, follows its paragraph moved by an insertion, finds a stale key by text, never replaces the same paragraph, Arabic and front matter intact.');
+  console.log('PASS: phone core — saves by itself, merges another paragraph from the computer, follows its paragraph moved by an insertion, finds a stale key by text, never replaces the same paragraph; footnotes (Markdown and fn regions) open from their paragraph, edit in place, next footnote, arrows, no blank lines; service lines; Arabic and front matter intact.');
  }finally{await browser.close();fs.rmSync(tmp,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

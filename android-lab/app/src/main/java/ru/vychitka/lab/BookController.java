@@ -62,6 +62,9 @@ final class BookController implements CoreHost.Listener {
         // Disabling a focused EditText closes the keyboard and changes the layout.
         // A paragraph without Russian text is read-only through this filter instead.
         a.russian.setFilters(new InputFilter[]{(source,start,end,dest,dstart,dend)->{
+            // A Markdown footnote is one paragraph: a line break would split it.
+            if(!loading&&!readOnly&&current!=null&&current.optBoolean("markdownNote")&&android.text.TextUtils.indexOf(source,'\n',start,end)>=0)
+                return source.subSequence(start,end).toString().replace('\n',' ');
             if(!readOnly||loading)return null;
             if(SystemClock.uptimeMillis()-readOnlyNotice>3000){
                 readOnlyNotice=SystemClock.uptimeMillis();
@@ -290,9 +293,29 @@ final class BookController implements CoreHost.Listener {
         a.sourceMode(active);
         original.setVisibility(a.zone==0?View.VISIBLE:View.GONE);
         a.icon(original,a.locked?R.drawable.ic_lock_closed:0);
-        original.setBackground(a.surfaceOf(a.locked?MainActivity.SELECTED:0xfff3ecdc));
-        if(!active||!a.panel.equals("editor")||toolsVisible)return;
+        original.setBackground(a.surfaceOf(a.locked?MainActivity.SELECTED:MainActivity.HOLD));
+        boolean editor=active&&a.panel.equals("editor")&&!toolsVisible;
+        String nextNote=editor&&current!=null?nextNote():null;
+        a.noteButton.setVisibility(nextNote!=null?View.VISIBLE:View.GONE);
+        if(nextNote!=null){
+            JSONArray notes=current.optJSONArray("notes");
+            a.noteButton.setText(current.has("note")?"Сноска "+nextNote+" →":notes.length()==1?"Сноска":"Сноски "+notes.length());
+        }
+        a.serviceText(editor&&current!=null&&current.optJSONArray("service")!=null?join(current.optJSONArray("service")):null);
+        if(!editor)return;
         if(current==null){a.caption.setText("В разделе пока нет абзацев · откройте полную вычитку");return;}
+        if(current.has("note")){
+            // A footnote: its paragraph stays the context; «К абзацу» returns to it.
+            String info="Сноска "+current.optString("note")+" · к абзацу "+current.optInt("position")+" / "+state.optInt("total");
+            if(saving)info+=" · сохраняю…";
+            else if(state.optBoolean("dirty"))info+=" · не сохранено";
+            a.caption.setText(info);
+            a.title.setText("Сноска "+current.optString("note"));a.title.setTooltipText(null);
+            a.page.setBackgroundColor(MainActivity.PAPER);
+            review.setText("← К абзацу");review.setEnabled(!slow);
+            a.russian.setHint("Текст сноски…");
+            return;
+        }
         String info=current.optInt("position")+" / "+state.optInt("total");
         if(current.optInt("parts",1)>1)info+=" · часть "+current.optInt("part")+"/"+current.optInt("parts");
         if(current.optBoolean("reviewed"))info+=" · ✓";
@@ -306,7 +329,7 @@ final class BookController implements CoreHost.Listener {
         String heading=current.optString("heading").replaceFirst("^#+\\s*","").trim();
         String title=heading.isEmpty()?state.optString("title",state.optString("label","Вычитка")):heading;
         a.title.setText(title);a.title.setTooltipText(title);
-        a.page.setBackgroundColor(current.optBoolean("reviewed")?0xffedf6ed:MainActivity.PAPER);
+        a.page.setBackgroundColor(current.optBoolean("reviewed")?MainActivity.REVIEWED:MainActivity.PAPER);
         review.setText(groupConfirm>SystemClock.uptimeMillis()?"Всю связку?":current.optBoolean("reviewed")?"✓ Проверено":"Проверено");
         review.setEnabled(!slow&&current.optBoolean("paired"));
         a.russian.setHint(current.optBoolean("editable")?"Русский перевод…":"Добавьте перевод в полной вычитке");
@@ -314,6 +337,7 @@ final class BookController implements CoreHost.Listener {
 
     void markReviewed() {
         if(current==null||navigating)return;
+        if(current.has("note")){run("select",obj("key",current.optString("parent")),false);return;}
         boolean reviewed=current.optBoolean("reviewed");
         int parts=current.optInt("parts",1);
         // A link of several Russian paragraphs is confirmed by a second tap. A dialog
@@ -329,6 +353,31 @@ final class BookController implements CoreHost.Listener {
     static String paragraphs(int n){
         int last=n%10,tens=n%100;
         return last>=2&&last<=4&&(tens<12||tens>14)?"русских абзаца":"русских абзацев";
+    }
+
+    /** The footnote to open next: the paragraph's first one, or the one after the open footnote. */
+    String nextNote(){
+        JSONArray notes=current!=null?current.optJSONArray("notes"):null;
+        if(notes==null||notes.length()==0)return null;
+        if(!current.has("note"))return notes.optString(0);
+        for(int i=0;i+1<notes.length();i++)if(notes.optString(i).equals(current.optString("note")))return notes.optString(i+1);
+        return null;
+    }
+    /** Opens a footnote of this paragraph in the same field: no scrolling to the end of the section. */
+    void openNote(){
+        String id=nextNote();
+        if(id!=null)run("select",obj("key","fn:"+id),false);
+    }
+    static String join(JSONArray lines){
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<lines.length();i++){if(i>0)out.append("  ");out.append(lines.optString(i));}
+        return out.toString();
+    }
+    void applyTheme(){
+        for(Button b:new Button[]{previous,review,next}){b.setBackground(a.surfaceOf(MainActivity.PAPER));b.setTextColor(MainActivity.ACCENT);}
+        original.setTextColor(MainActivity.ACCENT);
+        if(list!=null)list.setBackgroundColor(MainActivity.PAPER);
+        decorate();
     }
 
     /** Saving is automatic; this is for «right now» (the menu entry). */

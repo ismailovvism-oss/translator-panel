@@ -32,9 +32,29 @@ import java.util.Locale;
 
 /** Native paragraph editor; the shared core supplies documents and proofreading tools. */
 public class MainActivity extends Activity {
-    static final int PAPER = 0xfffffdf8, INK = 0xff23211c, MUTED = 0xff6b665c;
-    static final int LINE = 0xffddd6c8, ACCENT = 0xff6b4f2b, SELECTED = 0xffefe7d4;
-    static final int[] PALETTE = {INK, 0xff245774, 0xff684148, 0xff365e4a};
+    // Colours of the current theme (see THEMES); views are recoloured by applyTheme().
+    static int PAPER, INK, MUTED, LINE, ACCENT, SELECTED, REVIEWED, HOLD;
+    static boolean DARK;
+    static int[] PALETTE;
+    static final String[] THEME_NAMES = {"Светлая", "Сепия", "Сумерки", "Ночная"};
+    /** paper, ink, muted, line, accent, selected, reviewed page, hold button, then four text colours. */
+    static final int[][] THEMES = {
+        {0xfffffdf8, 0xff23211c, 0xff6b665c, 0xffddd6c8, 0xff6b4f2b, 0xffefe7d4, 0xffedf6ed, 0xfff3ecdc,
+            0xff23211c, 0xff245774, 0xff684148, 0xff365e4a},
+        {0xfff3e9d2, 0xff3a2f22, 0xff74664d, 0xffd6c8a8, 0xff6b4f2b, 0xffe6d7b4, 0xffe2ead0, 0xffeadfc4,
+            0xff3a2f22, 0xff1f4d66, 0xff6a3a40, 0xff2f5a43},
+        {0xff4b4740, 0xffeee7d8, 0xffc4baa6, 0xff645e54, 0xffe6c88c, 0xff5d584e, 0xff4a5947, 0xff58534a,
+            0xffeee7d8, 0xffa8cfea, 0xffefb7bf, 0xffb2dcbf},
+        {0xff1d1c1a, 0xffd9d3c6, 0xff9b9487, 0xff35332f, 0xffd4b47a, 0xff2d2b27, 0xff1e2b21, 0xff27251f,
+            0xffd9d3c6, 0xff8dbbe0, 0xffe19ba7, 0xff94c8a7},
+    };
+    static void useTheme(int index) {
+        int[] c = THEMES[Math.max(0, Math.min(index, THEMES.length - 1))];
+        PAPER = c[0]; INK = c[1]; MUTED = c[2]; LINE = c[3]; ACCENT = c[4]; SELECTED = c[5];
+        REVIEWED = c[6]; HOLD = c[7]; PALETTE = new int[]{c[8], c[9], c[10], c[11]};
+        DARK = index >= 2;
+    }
+    static { useTheme(0); }
     static final String SAMPLE_AR = "هٰذَا نَصٌّ تَجْرِيبِيٌّ لِلْقِرَاءَةِ وَالتَّرْجَمَةِ. يُمْكِنُكَ أَنْ تَضَعَ هُنَا فِقْرَةً مِنَ النَّصِّ الَّذِي تَعْمَلُ عَلَيْهِ، ثُمَّ تَكْتُبَ تَرْجَمَتَهَا.";
     static final String SAMPLE_RU = "Это пробный текст для чтения и перевода. Здесь можно разместить абзац из текста, над которым вы работаете, а затем написать его перевод.";
 
@@ -44,7 +64,11 @@ public class MainActivity extends Activity {
     ScrollView arabicScroll, settings;
     FrameLayout body, page, footer;
     LinearLayout root, workspace, controls, heading;
-    Button bottomHold, leftHold, rightHold, lock, sourceButton, settingsButton, done;
+    Button bottomHold, leftHold, rightHold, lock, sourceButton, settingsButton, noteButton, done;
+    TextView service;
+    View headerRule;
+    int theme;
+    boolean showService;
     /** Hold shorter than this is a tap: it pins (or unpins) the original. */
     static final int TAP_MS = 300;
     /** Where the original is held: 0 — button by the arrows, 1/2 — left/right strip, 3 — the header. */
@@ -73,6 +97,9 @@ public class MainActivity extends Activity {
         arColor = prefs.getInt("arColor", 1);
         ruColor = prefs.getInt("ruColor", 0);
         locked = prefs.getBoolean("locked", false);
+        theme = prefs.getInt("theme", 0);
+        showService = prefs.getBoolean("showService", false);
+        useTheme(theme);
         naskh = Typeface.createFromAsset(getAssets(), "NotoNaskhArabic-Regular.ttf");
         amiri = Typeface.createFromAsset(getAssets(), "Amiri-Regular.ttf");
         buildScreen();
@@ -93,6 +120,7 @@ public class MainActivity extends Activity {
         }));
         applyAppearance();
         applyZone();
+        applyTheme();
         starting = false;
         russian.requestFocus();
         russian.post(() -> {
@@ -158,6 +186,12 @@ public class MainActivity extends Activity {
             if (books != null) books.menu(); else showPanel("settings");
         });
         icon(settingsButton, R.drawable.ic_more);
+        // Shown when the paragraph has footnotes: opens them in the same field.
+        noteButton = button("Сноска", "Открыть сноску этого абзаца", () -> { if (books != null) books.openNote(); });
+        noteButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(-2, dp(48));
+        noteParams.leftMargin = dp(4);
+        header.addView(noteButton, noteParams);
         LinearLayout.LayoutParams small = new LinearLayout.LayoutParams(-2, dp(48));
         small.leftMargin = dp(4);
         header.addView(sourceButton, small);
@@ -165,7 +199,8 @@ public class MainActivity extends Activity {
         menuParams.leftMargin = dp(4);
         header.addView(settingsButton, menuParams);
         root.addView(header);
-        root.addView(rule(), new LinearLayout.LayoutParams(-1, dp(1)));
+        headerRule = rule();
+        root.addView(headerRule, new LinearLayout.LayoutParams(-1, dp(1)));
         sourceMode(false);
         body = new FrameLayout(this);
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -182,7 +217,21 @@ public class MainActivity extends Activity {
         russian.setId(View.generateViewId());
         russian.setHint("Пишите русский перевод…");
         russian.setContentDescription("Русский перевод");
-        page.addView(russian, match());
+        // Service lines (anchors, review marks, headings, a footnote's marker): read-only,
+        // on request, always two lines high so moving between paragraphs never shifts the field.
+        LinearLayout writing = column();
+        service = label("", 12, MUTED);
+        service.setTypeface(Typeface.MONOSPACE);
+        service.setGravity(Gravity.TOP | Gravity.START);
+        service.setLines(2);
+        service.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        service.setPadding(dp(18), dp(6), dp(18), 0);
+        service.setVisibility(View.GONE);
+        service.setContentDescription("Служебные строки абзаца");
+        service.setOnClickListener(v -> Toast.makeText(this, service.getTag() != null ? service.getTag().toString() : "", Toast.LENGTH_LONG).show());
+        writing.addView(service, new LinearLayout.LayoutParams(-1, -2));
+        writing.addView(russian, new LinearLayout.LayoutParams(-1, 0, 1));
+        page.addView(writing, match());
 
         arabicScroll = new ScrollView(this);
         arabicScroll.setFocusable(false);
@@ -334,7 +383,8 @@ public class MainActivity extends Activity {
             b.setPadding(dp(12), dp(6), dp(12), dp(6));
             return;
         }
-        android.graphics.drawable.Drawable d = getDrawable(drawable);
+        android.graphics.drawable.Drawable d = getDrawable(drawable).mutate();
+        d.setTint(ACCENT);
         d.setBounds(0, 0, dp(24), dp(24));
         b.setCompoundDrawables(d, null, null, null);
         b.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -363,7 +413,8 @@ public class MainActivity extends Activity {
         arabicScroll.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
         arabic.setAlpha(arOpacity / 100f);
         russian.setAlpha(visible ? ruOpacity / 100f : 1f);
-        android.graphics.drawable.Drawable lockIcon = getDrawable(locked ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open);
+        android.graphics.drawable.Drawable lockIcon = getDrawable(locked ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open).mutate();
+        lockIcon.setTint(ACCENT);
         lockIcon.setBounds(0, 0, dp(24), dp(24));
         lock.setCompoundDrawables(lockIcon, null, null, null);
         lock.setPadding(dp(16), dp(6), dp(16), dp(6));
@@ -376,6 +427,61 @@ public class MainActivity extends Activity {
             : "Перевод · автосохранение на телефоне");
         applyFooter();
         if (books != null) books.decorate();
+    }
+
+    /** Recolours what stays on screen; panels and lists take the colours when they are built. */
+    void applyTheme() {
+        root.setBackgroundColor(PAPER);
+        getWindow().getDecorView().setBackgroundColor(PAPER);
+        title.setTextColor(INK);
+        caption.setTextColor(MUTED);
+        service.setTextColor(MUTED);
+        headerRule.setBackgroundColor(LINE);
+        sourceEditor.setBackgroundColor(PAPER);
+        russian.setHintTextColor(MUTED);
+        sourceEditor.setHintTextColor(MUTED);
+        russian.setHighlightColor((ACCENT & 0x00ffffff) | 0x55000000);
+        if (Build.VERSION.SDK_INT >= 29) {
+            // An editor keeps the cursor drawable it first drew with: recolour that same one.
+            for (EditText e : new EditText[]{russian, sourceEditor}) {
+                if (!(e.getTextCursorDrawable() instanceof GradientDrawable) || e.getTag(R.id.cursor_tag) == null) {
+                    GradientDrawable cursor = new GradientDrawable();
+                    cursor.setSize(dp(2), 0);
+                    e.setTextCursorDrawable(cursor);
+                    e.setTag(R.id.cursor_tag, cursor);
+                }
+                ((GradientDrawable) e.getTag(R.id.cursor_tag)).setColor(INK);
+                e.invalidate();
+            }
+        }
+        for (Button b : new Button[]{sourceButton, settingsButton, noteButton, done, lock}) {
+            b.setBackground(surface(PAPER));
+            b.setTextColor(ACCENT);
+        }
+        for (Button b : new Button[]{bottomHold, leftHold, rightHold}) {
+            b.setBackground(surface(SELECTED));
+            b.setTextColor(ACCENT);
+        }
+        icon(settingsButton, R.drawable.ic_more);
+        if (sourceInBook != null && sourceInBook) icon(sourceButton, R.drawable.ic_sections);
+        if (Build.VERSION.SDK_INT >= 30) {
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            getWindow().getInsetsController().setSystemBarsAppearance(DARK ? 0 : light, light);
+        }
+        if (books != null) books.applyTheme();
+        applyAppearance();
+    }
+
+    /** Service lines of the current paragraph, or null to hide the strip. Long review hashes are shortened. */
+    void serviceText(String text) {
+        boolean visible = text != null && showService && panel.equals("editor");
+        if (visible) {
+            String shown = text.replaceAll("(vychitka-reviewed(?: s\\d+)? [a-f0-9]{8})[a-f0-9]+", "$1…");
+            if (!shown.equals(service.getText().toString())) service.setText(shown);
+            service.setTag(text);
+        }
+        int visibility = visible ? View.VISIBLE : View.GONE;
+        if (service.getVisibility() != visibility) service.setVisibility(visibility);
     }
 
     void applyAppearance() {
@@ -460,6 +566,17 @@ public class MainActivity extends Activity {
         list.setPadding(dp(16), dp(4), dp(16), dp(16));
         settings.addView(list);
         body.addView(settings, match());
+        section(list, "Тема");
+        choices(list, THEME_NAMES, theme, v -> {
+            theme = v; useTheme(v); applyTheme();
+            // The open settings take the new colours too.
+            body.removeView(settings); buildSettings();
+        });
+        section(list, "Служебные строки");
+        choices(list, new String[]{"Скрыть", "Показать"}, showService ? 1 : 0, v -> {
+            showService = v == 1;
+            if (books != null) books.decorate();
+        });
         section(list, "Когда виден оригинал");
         slider(list, "Видимость русского", ruOpacity, 0, 100, "%", v -> { ruOpacity = v; renderPeek(); });
         slider(list, "Видимость арабского", arOpacity, 0, 100, "%", v -> { arOpacity = v; renderPeek(); });
@@ -618,7 +735,8 @@ public class MainActivity extends Activity {
             .putInt("ruSize", ruSize).putInt("arSize", arSize)
             .putInt("zone", zone).putInt("zoneSize", zoneSize)
             .putInt("arFont", arFont).putInt("ruFont", ruFont)
-            .putInt("arColor", arColor).putInt("ruColor", ruColor).putBoolean("locked", locked);
+            .putInt("arColor", arColor).putInt("ruColor", ruColor).putBoolean("locked", locked)
+            .putInt("theme", theme).putBoolean("showService", showService);
         if (flush) { saveFailed = !e.commit(); if (saveFailed) renderPeek(); }
         else e.apply();
     }

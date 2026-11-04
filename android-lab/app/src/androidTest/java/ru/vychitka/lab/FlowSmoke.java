@@ -191,6 +191,35 @@ final class FlowSmoke {
             smooth("link second tap",()->t.tap(t.a.books.review));
             t.check(current().getBoolean("reviewed"),"Whole link reviewed");
             t.check(core("(alignmentSlot('translation').editor.value.match(/vychitka-reviewed s002 /g)||[]).length").equals("1"),"One line for the link");
+            // Footnotes open from their paragraph in the same field and return; the keyboard stays.
+            h.apply(h.call("select",BookController.obj("key","ru:6")));h.settle();
+            t.check(text().equals("Шестой абзац.[^1]"),"Paragraph with a footnote: "+text());
+            t.main(()->t.check(t.a.noteButton.getVisibility()==View.VISIBLE&&t.a.noteButton.getText().toString().equals("Сноска"),"Footnote button for a paragraph with a footnote"));
+            smooth("open footnote",()->t.tap(t.a.noteButton));
+            t.check(current().getString("key").equals("fn:1")&&text().equals("Сноска к шестому абзацу."),"Footnote text in the same field: "+text());
+            t.main(()->t.check(t.a.title.getText().toString().equals("Сноска 1")&&t.a.books.review.getText().toString().equals("← К абзацу"),"Footnote title and return button"));
+            t.main(()->t.a.russian.setSelection(t.a.russian.length()));
+            type(" Уточнено.");h.settle();
+            t.check(core("alignmentSlot('translation').editor.value").contains("[^1]: Сноска к шестому абзацу. Уточнено."),"Footnote edit reaches the book");
+            type("\n");h.settle();
+            t.check(!text().contains("\n"),"No line break inside a Markdown footnote: "+text());
+            smooth("back to paragraph",()->t.tap(t.a.books.review));
+            t.check(current().getString("key").equals("ru:6")&&text().equals("Шестой абзац.[^1]"),"Back to the paragraph: "+text());
+            // Service lines on request: fixed height, so moving between paragraphs never shifts the field.
+            t.main(()->{t.a.showService=true;t.a.books.decorate();});
+            t.main(()->t.check(t.a.service.getVisibility()==View.VISIBLE&&t.a.service.getText().toString().contains("<!-- s006 -->"),"Service lines shown: "+t.a.service.getText()));
+            smooth("move with service lines",()->t.tap(t.a.books.previous));
+            t.main(()->t.check(t.a.service.getText().toString().contains("<!-- s005 -->"),"Service lines follow the paragraph: "+t.a.service.getText()));
+            t.main(()->{t.a.showService=false;t.a.books.decorate();});
+            // Themes recolour the same views: no new editor, keyboard and field stay.
+            for(int theme:new int[]{2,3,1,0}){
+                smooth("theme "+MainActivity.THEME_NAMES[theme],()->t.main(()->{t.a.theme=theme;MainActivity.useTheme(theme);t.a.applyTheme();}));
+                t.main(()->t.check(((android.graphics.drawable.ColorDrawable)t.a.root.getBackground()).getColor()==MainActivity.THEMES[theme][0]&&t.a.russian.getCurrentTextColor()==MainActivity.PALETTE[t.a.ruColor],"Theme colours applied: "+MainActivity.THEME_NAMES[theme]));
+                if(android.os.Build.VERSION.SDK_INT>=29)t.main(()->t.check(t.a.russian.getTextCursorDrawable() instanceof android.graphics.drawable.GradientDrawable
+                    &&((android.graphics.drawable.GradientDrawable)t.a.russian.getTextCursorDrawable()).getColor().getDefaultColor()==MainActivity.INK,"Cursor follows the theme"));
+                if(theme==2)t.screenshot("theme-dusk");
+                if(theme==3)t.screenshot("theme-night");
+            }
             // Slow GitHub save: typing during the save stays unsaved in the editor.
             h.js("testGitHub.delay=1500");
             t.main(()->t.a.russian.setSelection(t.a.russian.length()));

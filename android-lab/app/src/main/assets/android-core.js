@@ -25,7 +25,45 @@
     }
     return out;
   }
+  // Footnotes of the translation: Markdown definitions «[^id]: …» and «<!-- fnN -->»
+  // regions. One is edited in the same field as a paragraph (key 'fn:<id>'), as its
+  // text without the marker; the paragraph it was opened from stays the context.
+  function notes() {
+    const ed = alignmentSlot('translation')?.editor, out = new Map();
+    if (!ed) return out;
+    const text = ed.value, blocks = parseBlocks(text, {footnotes:'skip', separators:true, checkFootnoteRefs:true});
+    blocks.forEach((b, i) => {
+      if (b.kind !== 'footnote') return;
+      const body = text.slice(b.start, b.end), own = body.match(/^ {0,3}\[\^([^\]\n]+)\]:[ \t]?/);
+      const region = !own && blocks[i-1]?.type === 'comment' && blocks[i-1].text.match(/^<!--\s*fn(\d+)\s*-->$/i);
+      const id = own ? own[1] : region ? region[1] : null;
+      if (id == null || out.has(id)) return;
+      const from = b.start + (own ? own[0].length : body.length - body.trimStart().length);
+      out.set(id, {id, from, to: Math.max(from, b.start + body.trimEnd().length), marker: own ? own[0].trim() : blocks[i-1].text, markdown: !!own});
+    });
+    return out;
+  }
+  const refsIn = text => [...new Set([...text.matchAll(/\[\^([^\]\s]+)\](?!:)/g)].map(m => m[1]))];
+  // Lines the phone does not edit — anchors, review marks, headings, other comments
+  // above the paragraph, or a footnote's marker. Shown read-only on request.
+  function serviceLines(u, note) {
+    const ed = alignmentSlot('translation')?.editor;
+    if (!ed) return [];
+    if (note) return [note.marker];
+    if (!u || u.index < 0) return [];
+    const sectors = alignmentSectors('translation'), previous = sectors[u.index - 1];
+    return ed.value.slice(previous ? previous.end : 0, sectors[u.index].start).split('\n').map(l => l.trim()).filter(Boolean);
+  }
   function select(key) {
+    if (key?.startsWith('fn:')) {
+      const parent = session?.key?.startsWith('fn:') ? session.parent : session?.key;
+      const note = notes().get(key.slice(3)), ed = alignmentSlot('translation')?.editor;
+      if (!note || !ed || !parent) throw new Error('Сноска не найдена в тексте перевода');
+      session = {key, parent, label: state.current.label, workspace: notebook.id, text: ed.value.slice(note.from, note.to)};
+      ed.setSelectionRange(note.from, note.from); state.lastEditor = ed;
+      notebookCapture(true);
+      return;
+    }
     const all = units(), u = all.find(x => x.key === key) || all[0];
     if (!u) { session = null; return; }
     alignmentMode('off');
@@ -52,9 +90,12 @@
     const active = !!state.fs && !!state.current && !state.current.draft;
     if (!active) return {active:false, chapters:state.blocks.filter(b=>!b.header).map(b=>({label:b.label,title:b.title||b.label})), mode:state.mode,
       draft:draftFromNative && state.current?.draft ? {text:alignmentSlot('translation')?.editor.value||'',source:alignmentSlot('source')?.editor.value||''} : null};
-    const all = units(), u = session && all.find(x=>x.key===session.key);
+    const marks = notes(), note = session?.key?.startsWith('fn:') ? marks.get(session.key.slice(3)) : null;
+    const all = units(), u = session && all.find(x=>x.key===(note ? session.parent : session.key));
     const entry = u?.entry, p = entry ? workPair(entry) : null, ed = alignmentSlot('translation')?.editor;
-    if (u && ed && u.index >= 0) session.text = ed.value.slice(u.from,u.to);
+    if (note && ed) session.text = ed.value.slice(note.from,note.to);
+    else if (u && ed && u.index >= 0) session.text = ed.value.slice(u.from,u.to);
+    const refs = u && ed && u.index >= 0 ? refsIn(ed.value.slice(u.from,u.to)).filter(id => marks.has(id)) : [];
     const source = p ? cleanOriginal(p.source) : (!entry?.translation && entry?.source
       ? cleanOriginal(alignmentSlot('source').editor.value.slice(...alignmentRange('source',entry))) : '');
     const reviewed = !!p && workPairReviewed(p);
@@ -64,9 +105,11 @@
       total:all.length, reviewed:reviewCatalogue().entries.filter(x=>x.reviewed).length,
       chapters:state.blocks.filter(b=>!b.header).map(b=>({label:b.label,title:b.title||b.label,status:b.status})),
       units:all.map(x=>({key:x.key,preview:x.preview,heading:x.heading||'',reviewed:x.entry.reviewed,paired:x.paired})),
-      current:session ? {key:session.key, text:session.text, source, heading:u?.heading||'',
-        position:all.findIndex(x=>x.key===session.key)+1, editable:!!u && u.index>=0,
-        paired:!!p, reviewed, parts:u?.parts||1, part:u?.part||1, questions:entry?.questions?.length||0} : null
+      current:session ? {key:session.key, text:session.text, source, heading:note ? 'Сноска ' + note.id : u?.heading||'',
+        position:all.findIndex(x=>x.key===(note ? session.parent : session.key))+1, editable:note ? true : !!u && u.index>=0,
+        paired:!note && !!p, reviewed:!note && reviewed, parts:note ? 1 : u?.parts||1, part:note ? 1 : u?.part||1,
+        questions:entry?.questions?.length||0, notes:refs, service:serviceLines(u, note),
+        ...(note ? {note:note.id, parent:session.parent, markdownNote:note.markdown} : {})} : null
     };
   }
   // A paragraph found by its exact text when a merge with the other device moved it.
@@ -77,7 +120,7 @@
   }
   // After a merge the session's paragraph may sit at another index: follow its text.
   function relocate() {
-    if (!session) return;
+    if (!session || session.key.startsWith('fn:')) return;
     const ed = alignmentSlot('translation')?.editor, u = units().find(x=>x.key===session.key);
     if (!ed || (u && u.index>=0 && ed.value.slice(u.from,u.to)===session.text)) return;
     const moved = byText(session.text);
@@ -90,8 +133,9 @@
     if (!session || args.workspace!==session.workspace || args.label!==session.label)
       throw new Error('Раздел или абзац уже изменился. Черновик телефона сохранён отдельно.');
     const slot = alignmentSlot('translation'), ownKey = args.key===session.key;
-    let u = units().find(x=>x.key===args.key);
-    if (slot && (!u || u.index<0 || slot.editor.value.slice(u.from,u.to)!==args.before)) {
+    const note = args.key?.startsWith('fn:') ? notes().get(args.key.slice(3)) : null;
+    let u = note ? {from:note.from, to:note.to, index:0} : units().find(x=>x.key===args.key);
+    if (!note && slot && (!u || u.index<0 || slot.editor.value.slice(u.from,u.to)!==args.before)) {
       const moved = byText(args.before);
       if (moved) { u = moved; if (ownKey) { session.key = moved.key; localStorage.setItem(locationKey(), moved.key); } }
     }
@@ -100,6 +144,8 @@
     if (actual !== args.before)
       throw new Error('Абзац изменился в другом режиме. Откройте историю; черновик телефона сохранён.');
     const text = String(args.text);
+    // A blank line would end a Markdown footnote and turn the rest into a paragraph.
+    if (note?.markdown && /\n[ \t]*\n/.test(text)) throw new Error('В сноске не может быть пустой строки — текст сноски сохранён в черновике телефона.');
     if (text !== actual) {
       alignmentMode('off');
       if (!replaceEditorRange(slot,u.from,u.to,text)) throw new Error('Не удалось передать правку в документ');
@@ -114,12 +160,14 @@
     }
     notebookCapture(true);
   }
+  // In a footnote the pair tools work on the paragraph it was opened from.
+  const paragraphKey = () => session?.key?.startsWith('fn:') ? session.parent : session?.key;
   function sessionPair() {
-    const u = units().find(x=>x.key===session?.key);
+    const u = units().find(x=>x.key===paragraphKey());
     return u?.paired ? workPair({source:u.entry.source,translation:u.entry.translation}) : null;
   }
   function preparePair() {
-    const u = units().find(x=>x.key===session?.key);
+    const u = units().find(x=>x.key===paragraphKey());
     if (!u || !u.paired) throw new Error('Сначала сопоставьте абзацы в «Сверке».');
     alignment.picks = clone({source:u.entry.source,translation:u.entry.translation});
     alignmentMode('focus');
@@ -158,7 +206,7 @@
       case 'edit': edit(args);break;
       case 'move': {
         const all=units(), visible=all.filter(u=>!reviewView.onlyPending||!u.entry.reviewed);
-        const current=all.findIndex(x=>x.key===session?.key);
+        const current=all.findIndex(x=>x.key===(session?.key?.startsWith('fn:') ? session.parent : session?.key));
         const next=args.direction>0 ? visible.find(u=>all.indexOf(u)>current) : visible.findLast(u=>all.indexOf(u)<current);
         if(next)select(next.key);else toast(args.direction>0?'Это последний подходящий абзац раздела':'Это первый подходящий абзац раздела');
         break;
@@ -209,7 +257,7 @@
       case 'migrate': await showReviewMigration();break;
       case 'check': showChapterCheck();break;
       case 'pairing': {
-        const u=units().find(x=>x.key===session?.key);
+        const u=units().find(x=>x.key===paragraphKey());
         if(u)alignmentOpenMatch(u.entry,true);else alignmentMode('match');break;
       }
       case 'pairs': alignmentMode('rows');break;
