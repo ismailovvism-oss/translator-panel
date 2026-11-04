@@ -69,12 +69,32 @@
         paired:!!p, reviewed, parts:u?.parts||1, part:u?.part||1, questions:entry?.questions?.length||0} : null
     };
   }
+  // A paragraph found by its exact text when a merge with the other device moved it.
+  function byText(text) {
+    const ed = alignmentSlot('translation')?.editor;
+    const same = ed ? units().filter(x=>x.index>=0 && ed.value.slice(x.from,x.to)===text) : [];
+    return same.length===1 ? same[0] : null;
+  }
+  // After a merge the session's paragraph may sit at another index: follow its text.
+  function relocate() {
+    if (!session) return;
+    const ed = alignmentSlot('translation')?.editor, u = units().find(x=>x.key===session.key);
+    if (!ed || (u && u.index>=0 && ed.value.slice(u.from,u.to)===session.text)) return;
+    const moved = byText(session.text);
+    if (moved) { session.key = moved.key; localStorage.setItem(locationKey(), moved.key); }
+  }
   // An edit may target the previous paragraph: characters typed during a move go
-  // where they were typed. Key and exact previous text are both verified.
+  // where they were typed. Key and exact previous text are both verified; a paragraph
+  // moved by a merge is found again by that text.
   function edit(args) {
     if (!session || args.workspace!==session.workspace || args.label!==session.label)
       throw new Error('Раздел или абзац уже изменился. Черновик телефона сохранён отдельно.');
-    const slot = alignmentSlot('translation'), u = units().find(x=>x.key===args.key);
+    const slot = alignmentSlot('translation'), ownKey = args.key===session.key;
+    let u = units().find(x=>x.key===args.key);
+    if (slot && (!u || u.index<0 || slot.editor.value.slice(u.from,u.to)!==args.before)) {
+      const moved = byText(args.before);
+      if (moved) { u = moved; if (ownKey) { session.key = moved.key; localStorage.setItem(locationKey(), moved.key); } }
+    }
     if (!slot || !u || u.index<0) throw new Error('Нет русского абзаца. Добавьте его в полной вычитке.');
     const actual = slot.editor.value.slice(u.from,u.to);
     if (actual !== args.before)
@@ -87,7 +107,7 @@
       // Confirm that the core accepted exactly the submitted string, including Arabic/diacritics.
       if (slot.editor.value.slice(u.from,u.from+text.length)!==text) throw new Error('Правка не совпала с исходным текстом');
     }
-    if (args.key===session.key) {
+    if (ownKey) {
       session.text = text;
       const caret = u.from + Math.min(Math.max(0,args.caret||0), text.length);
       slot.editor.setSelectionRange(caret,caret); state.lastEditor=slot.editor;
@@ -155,10 +175,10 @@
       }
       case 'save': await saveAll();break;
       // The shell decides when: a pause in typing, leaving the app or the section.
-      case 'autosave': if (unsavedMap().size) await saveAll({quiet:true});break;
+      case 'autosave': if (unsavedMap().size) await saveAll({quiet:true});relocate();break;
       // Back in the app: text changed on another device replaces an unedited section.
       case 'refresh':
-        await autoRefresh();
+        await autoRefresh();relocate();
         if (session && state.current?.label === session.label) select(session.key);
         break;
       case 'native': {

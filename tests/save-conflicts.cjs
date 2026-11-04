@@ -47,16 +47,34 @@ const fm='---\ntitle: Тест\nstatus: draft\ncustom: сохранить\n---\n
    await page.evaluate(async()=>{captureDrafts();await saveDraftByKey('test translation');});
    assert.equal(await plain(),body+' Моя несохранённая фраза.\n');
    if(mode!=='folder')assert.ok(!(await disk()).startsWith('---'));
-   // Real internal text edits still block every save path, retaining both versions.
+   // A real edit of the same paragraph elsewhere still blocks every save path, retaining both versions.
    await page.evaluate(async()=>{state.drafts.clear();await renderSlots({reload:true});});
    await edit(body+' Новая правка.');
-   await page.evaluate(()=>files.set('ru',files.get('ru').replace('Первый','Из Obsidian')));
+   await page.evaluate(()=>files.set('ru',files.get('ru').replace('Второй перевод.','Второй перевод из Obsidian.')));
    const external=await disk();
    await page.evaluate(()=>saveAll());assert.equal(await disk(),external);assert.equal(await dirty(),true);
    await page.evaluate(()=>saveTranslation());assert.equal(await disk(),external);
    const blocked=await page.evaluate(async()=>{captureDrafts();try{await saveDraftByKey('test translation');return false;}catch{return true;}});
    assert.equal(blocked,true);assert.equal(await disk(),external);
    assert.ok(await page.evaluate(()=>notebook.data.docs['test translation'].text.includes('Новая правка')));
+  }
+  // An edit of another paragraph made elsewhere merges with the local one in every save path.
+  for(const mode of ['folder','library','file']){
+   await fixture(mode,'merge-'+mode);
+   await edit(body+' Своя правка.');
+   await page.evaluate(()=>files.set('ru',files.get('ru').replace('Первый перевод.','Первый перевод с телефона.')));
+   await page.evaluate(()=>saveAll());
+   const both='Первый перевод с телефона.\n\nВторой перевод. Своя правка.';
+   assert.equal(await dirty(),false,mode+' merged save');assert.equal(await plain(),both,mode+' both edits on disk');
+   assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),both,mode+' merged text shown');
+   if(mode==='folder')assert.ok((await disk()).includes('custom: сохранить'),'fresh YAML kept');
+   // An inactive chapter draft merges the same way.
+   await edit(both+' Ещё.');
+   await page.evaluate(()=>captureDrafts());
+   await page.evaluate(()=>files.set('ru',files.get('ru').replace('Первый перевод с телефона.','Первый — снова телефон.')));
+   await page.evaluate(()=>saveDraftByKey('test translation'));
+   assert.equal(await plain(),'Первый — снова телефон.\n\nВторой перевод. Своя правка. Ещё.',mode+' draft merged');
+   assert.equal(await page.evaluate(()=>files.get('ar')),source);
   }
   // Metadata actions must preserve fresh unknown YAML and never overwrite a text conflict.
   await fixture('folder','metadata');await edit(body+'\n\n');await page.evaluate(()=>saveTranslation());
@@ -79,6 +97,6 @@ const fm='---\ntitle: Тест\nstatus: draft\ncustom: сохранить\n---\n
    savedBodiesEqual('Вариант\n','Вариант','variant')
   ]),[false,false,false,false]);
   assert.deepEqual(errors,[]);
-  console.log('PASS: first/repeated save in folder/library/file, CRLF + boundary whitespace, old draft recovery, inactive drafts, real external conflicts, fresh YAML + metadata guards, Arabic integrity.');
+  console.log('PASS: first/repeated save in folder/library/file, CRLF + boundary whitespace, old draft recovery, inactive drafts, same-paragraph external conflicts block, other-paragraph edits merge (live and drafts), fresh YAML + metadata guards, Arabic integrity.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

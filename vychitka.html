@@ -4627,13 +4627,98 @@ function renderUnsavedPop(m){
 }
 function hasLiveMarker(text){ return MARKER_RE().test(text); }
 
-// Не затираем правку внешнего редактора восстановленным черновиком.
-async function verifySavedBase(handle,base,role){
+// Текст файла в том виде, в каком его держит редактор (перевод папки — без фронтматтера).
+async function readSavedBody(handle,role){
   const raw=normNL(await readFile(handle));
   const parsed=role==="translation" && state.mode==="folder" ? splitFrontmatter(raw) : null;
-  const body=parsed ? parsed.body : raw;
-  if(!savedBodiesEqual(body,base,role))throw new Error("Текст файла отличается от открытой версии. Ваша правка сохранена в черновиках. Переоткройте раздел и сравните версии: «Ещё → Черновики и история».");
-  return parsed?.fmLines;
+  return { body: editorBody(parsed ? parsed.body : raw, role), fmLines: parsed?.fmLines };
+}
+// Не затираем правку внешнего редактора восстановленным черновиком.
+async function verifySavedBase(handle,base,role){
+  const fresh=await readSavedBody(handle,role);
+  if(!savedBodiesEqual(fresh.body,base,role))throw new Error("Текст файла отличается от открытой версии. Ваша правка сохранена в черновиках. Переоткройте раздел и сравните версии: «Ещё → Черновики и история».");
+  return fresh.fmLines;
+}
+
+/* ---- слияние правок двух устройств ----
+   Файл изменили на другом устройстве, пока здесь была своя правка. Три версии —
+   открытая (base), своя (ours) и свежая из файла (theirs) — сливаются по строкам,
+   как это делает git. В переводе абзац — одна строка, между абзацами пустые
+   строки и якоря, так что правки разных абзацев объединяются, а одно и то же
+   место, изменённое по-разному, остаётся конфликтом: сохранение останавливается. */
+const MERGE_CONFLICT = "Это же место изменили на другом устройстве. Ваша правка сохранена в черновиках; сравните версии в «Черновиках и истории».";
+// Пары совпадающих строк [i, j] (наибольшая общая подпоследовательность).
+function lcsPairs(a,b){
+  let pre=0;while(pre<a.length&&pre<b.length&&a[pre]===b[pre])pre++;
+  let suf=0;while(suf<a.length-pre&&suf<b.length-pre&&a[a.length-1-suf]===b[b.length-1-suf])suf++;
+  const n=a.length-pre-suf,m=b.length-pre-suf;
+  if(n*m>4e6)return null;   // огромная разница — не угадываем, это конфликт
+  const w=m+1,L=new Uint32Array((n+1)*w);
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)
+    L[i*w+j]=a[pre+i]===b[pre+j]?L[(i+1)*w+j+1]+1:Math.max(L[(i+1)*w+j],L[i*w+j+1]);
+  const pairs=[];for(let k=0;k<pre;k++)pairs.push([k,k]);
+  for(let i=0,j=0;i<n&&j<m;){
+    if(a[pre+i]===b[pre+j]){pairs.push([pre+i,pre+j]);i++;j++;}
+    else if(L[(i+1)*w+j]>=L[i*w+j+1])i++;else j++;
+  }
+  for(let k=0;k<suf;k++)pairs.push([a.length-suf+k,b.length-suf+k]);
+  return pairs;
+}
+function mergeThree(base,ours,theirs){
+  if(ours===base||theirs===ours)return theirs;
+  if(theirs===base)return ours;
+  const B=base.split("\n"),O=ours.split("\n"),T=theirs.split("\n");
+  const po=lcsPairs(B,O),pt=lcsPairs(B,T);if(!po||!pt)return null;
+  const mo=new Map(po),mt=new Map(pt),out=[],same=(x,y)=>x.length===y.length&&x.every((v,i)=>v===y[i]);
+  let b0=0,o0=0,t0=0;
+  for(let b=0;b<=B.length;b++){
+    if(b<B.length&&!(mo.has(b)&&mt.has(b)))continue;   // общие для всех трёх строки — опоры
+    const o=b<B.length?mo.get(b):O.length,t=b<B.length?mt.get(b):T.length;
+    const rb=B.slice(b0,b),ro=O.slice(o0,o),rt=T.slice(t0,t);
+    if(same(ro,rb))out.push(...rt);else if(same(rt,rb)||same(ro,rt))out.push(...ro);else return null;
+    if(b<B.length)out.push(B[b]);
+    b0=b+1;o0=o+1;t0=t+1;
+  }
+  const text=out.join("\n");
+  // Сверка смысла: каждый абзац, изменённый любой стороной, есть в итоге целиком.
+  // Иначе (например, одна сторона поставила отметку, другая правила текст той же
+  // пары) это одно и то же место.
+  const paras=s=>new Set(s.split(/\n{2,}/)),pb=paras(base),pm=paras(text);
+  for(const side of [ours,theirs])for(const para of paras(side))if(!pb.has(para)&&!pm.has(para))return null;
+  return text;
+}
+// Позиция курсора в новом тексте: та же строка (если она уцелела) и тот же столбец.
+function mapPosition(a,b,pairs,pos){
+  let line=0,start=0;
+  while(line<a.length-1&&start+a[line].length<pos){start+=a[line].length+1;line++;}
+  const hit=pairs.find(([i])=>i===line);
+  if(!hit)return null;
+  let s=0;for(let k=0;k<hit[1];k++)s+=b[k].length+1;
+  return s+Math.min(pos-start,b[hit[1]].length);
+}
+// Показать слитый текст в окне, сохранив курсор, прокрутку и native undo.
+function mergeIntoEditor(slot,text){
+  const ed=slot.editor,old=ed.value;
+  if(old===text)return;
+  const a=old.split("\n"),b=text.split("\n"),pairs=lcsPairs(a,b)||[];
+  const at=p=>{const m=mapPosition(a,b,pairs,p);return m==null?Math.min(p,text.length):m;};
+  const from=at(ed.selectionStart),to=at(ed.selectionEnd),top=ed.scrollTop,active=document.activeElement;
+  let p=0;while(p<old.length&&p<text.length&&old[p]===text[p])p++;
+  let q=0;while(q<old.length-p&&q<text.length-p&&old[old.length-1-q]===text[text.length-1-q])q++;
+  const hidden=els.panes.hidden;els.panes.hidden=false;   // скрытое окно не принимает фокус
+  let ok=false;
+  try{
+    ed.focus({preventScroll:true});
+    if(document.activeElement===ed){
+      ed.setSelectionRange(p,old.length-q);
+      const middle=text.slice(p,text.length-q);
+      ok=document.execCommand(middle?"insertText":"delete",false,middle);
+    }
+  }finally{els.panes.hidden=hidden;}
+  if(!ok||ed.value!==text){ed.value=text;ed.dispatchEvent(new Event("input",{bubbles:true}));}
+  ed.setSelectionRange(from,to);ed.scrollTop=top;if(slot.backdrop)slot.backdrop.scrollTop=top;
+  if(active&&active!==ed&&document.contains(active))active.focus({preventScroll:true});
+  updateBackdrop(slot);
 }
 
 async function saveTranslation(slot){
@@ -4711,12 +4796,20 @@ async function saveDraftByKey(key){
     if(key.startsWith(b.label + " ") && (!label || b.label.length > label.length)) label = b.label;
   if(!label) throw new Error("раздел не найден");
   const sk = key.slice(label.length + 1);
-  const body = state.drafts.get(key);
+  let body = state.drafts.get(key);
   const recovery=notebook.data?.docs[key];
   if(recovery){
     let existing=null;
+    const role=sk==="source"?"source":sk==="translation"?"translation":"variant";
     try{existing=await state.fs.getFile(sk==="source"?"source":sk==="translation"?"translation":"variants",sk.startsWith("variant|")?`${label} ${sk.slice(8)}.md`:`${label}.md`,false);}catch{}
-    if(existing)await verifySavedBase(existing,recovery.base,sk==="source"?"source":sk==="translation"?"translation":"variant");
+    if(existing){
+      const fresh=await readSavedBody(existing,role);
+      if(!savedBodiesEqual(fresh.body,recovery.base,role)){
+        const text=mergeThree(editorBody(recovery.base,role),body,fresh.body);
+        if(text==null)throw new Error(MERGE_CONFLICT);
+        notebookHistory(label,sk,body);body=text;
+      }
+    }
     else if(recovery.base)throw new Error("Исходный файл больше не найден; черновик сохранён в браузере");
   }
   if(sk === "source"){
@@ -4769,8 +4862,22 @@ async function saveAllNow({quiet=false}={}){
   }
   // Сначала проверяем обе стороны пары, чтобы обнаруженный конфликт не оставил
   // на диске сохранённую лишь наполовину связь.
-  try{for(const s of state.slots)if(slotDirty(s)&&s.fileHandle)await verifySavedBase(s.fileHandle,s.savedText,s.role);}
+  // Файл успели изменить на другом устройстве: правки разных абзацев сливаются
+  // здесь же, одно и то же место останавливает сохранение.
+  let mergedSlots=0;
+  try{
+    for(const s of state.slots){
+      if(!slotDirty(s)||!s.fileHandle)continue;
+      const fresh=await readSavedBody(s.fileHandle,s.role);
+      if(savedBodiesEqual(fresh.body,s.savedText,s.role))continue;
+      const text=mergeThree(editorBody(s.savedText,s.role),s.editor.value,fresh.body);
+      if(text==null)throw new Error(MERGE_CONFLICT);
+      notebookHistory(state.current.label,slotKeyOf(s),s.editor.value);
+      mergeIntoEditor(s,text);s.savedText=fresh.body;if(fresh.fmLines)s.fmLines=fresh.fmLines;mergedSlots++;
+    }
+  }
   catch(e){notebookCapture(true);if(quiet)autoSync.blocked=true;toast("Сохранение остановлено: "+e.message,true);return;}
+  if(mergedSlots)toast("Слиты правки с другого устройства: ваш текст и чужой сохраняются вместе");
   let saved = 0; const failed = [];
   if(state.current){
     for(const s of state.slots){
@@ -4831,17 +4938,21 @@ async function autoRefresh(){
   try{
     await saveQueue;   // своя правка сначала дописывается в файл
     const b = state.current, changed = new Set();
-    let conflict = false, fm = null;
+    let conflict = false, fm = null, merged = 0;
     for(const s of state.slots){
       if(!s.editor || !s.fileHandle || !["source","translation","variant"].includes(s.role)) continue;
-      let raw;
-      try{ raw = normNL(await readFile(s.fileHandle)); }catch{ continue; }
+      let fresh;
+      try{ fresh = await readSavedBody(s.fileHandle, s.role); }catch{ continue; }
       if(state.current !== b) return false;
-      let body = raw;
-      if(s.role === "translation" && state.mode === "folder"){ const p = splitFrontmatter(raw); body = editorBody(p.body, "translation"); fm = p.fmLines; }
-      else if(s.role === "translation") body = editorBody(raw, "translation");
-      if(savedBodiesEqual(body, s.savedText, s.role)) continue;
-      if(slotDirty(s)) conflict = true; else changed.add(slotKeyOf(s));
+      if(s.role === "translation" && fresh.fmLines) fm = fresh.fmLines;
+      if(savedBodiesEqual(fresh.body, s.savedText, s.role)) continue;
+      if(!slotDirty(s)){ changed.add(slotKeyOf(s)); continue; }
+      // Своя правка и чужая в другом абзаце сливаются прямо в окне; в файл итог
+      // попадёт обычным (авто)сохранением.
+      const text = mergeThree(editorBody(s.savedText, s.role), s.editor.value, fresh.body);
+      if(text == null){ conflict = true; continue; }
+      notebookHistory(b.label, slotKeyOf(s), s.editor.value);
+      mergeIntoEditor(s, text); s.savedText = fresh.body; if(fresh.fmLines) s.fmLines = fresh.fmLines; merged++;
     }
     if(fm){   // статус и заголовок раздела могли поменять на другом устройстве
       const st = fmGet(fm, "status"), title = fmGet(fm, "title") || "";
@@ -4853,8 +4964,9 @@ async function autoRefresh(){
       toast("Этот раздел изменили на другом устройстве, а здесь есть несохранённая правка. Чужой текст её не заменит; сравните версии: «Ещё → Черновики и история».", true);
     }
     if(!conflict) autoSync.conflictLabel = null;
+    if(merged) toast("Подтянуты правки с другого устройства — слиты с вашими");
     // Набранное, пока читались файлы, важнее: такой раздел обновится в следующий раз.
-    if(!changed.size || state.slots.some(s => changed.has(slotKeyOf(s)) && slotDirty(s))) return false;
+    if(!changed.size || state.slots.some(s => changed.has(slotKeyOf(s)) && slotDirty(s))) return merged > 0;
     const active = document.activeElement, inEditor = state.slots.some(s => s.editor && s.editor === active);
     notebookBookmark();
     const mark = notebook.data?.bookmark ? { ...notebook.data.bookmark } : null;

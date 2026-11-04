@@ -152,8 +152,16 @@ final class BookController implements CoreHost.Listener {
             core.call("autosave",obj(),(value,error)->{
                 busy=false;saving=false;
                 if(error!=null)notice(error,true);
-                // Only the book's state is taken: the field keeps whatever was typed meanwhile.
-                else state=value;
+                else{
+                    state=value;
+                    // A merge with the other device may have moved or changed this paragraph.
+                    // The field follows the book only if nothing was typed meanwhile.
+                    JSONObject fresh=value.optJSONObject("current");
+                    if(fresh!=null&&current!=null&&a.russian.getText().toString().equals(base)){
+                        if(!fresh.optString("text").equals(base))apply(value);
+                        else current=fresh;
+                    }
+                }
                 decorate();
                 Runnable nextJob=queued;queued=null;if(nextJob!=null)nextJob.run();
             });

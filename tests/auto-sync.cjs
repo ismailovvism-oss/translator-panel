@@ -68,26 +68,42 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
   await until(()=>/<!-- vychitka-reviewed s003 [a-f0-9]+ -->/.test(tr()),'review mark autosaved');
   assert.deepEqual(await b.evaluate(async()=>{await autoSyncTick('focus');return reviewCatalogue().entries.map(e=>e.reviewed);}),[false,false,true]);
 
-  // Both devices edited before syncing: the other device's text never replaces unsaved work.
-  await b.evaluate(()=>{autoSync.delay.github=60000;});
-  await b.evaluate(()=>{alignmentMode('off');});
+  // Both devices edited different paragraphs before syncing: merged on return, nothing lost.
+  await b.evaluate(()=>{autoSync.delay.github=60000;alignmentMode('off');});
   await typeAfter(b,'Третий абзац',' — правка телефона');
   await typeAfter(a,'Второй абзац',' — снова компьютер');
   await until(()=>tr().includes('Второй абзац — снова компьютер.'),'second autosave');
+  await b.evaluate(()=>autoSyncTick('focus'));
+  for(const part of ['Третий абзац — правка телефона.','Второй абзац — снова компьютер.'])assert.ok((await editor(b)).includes(part),'merged in the editor: '+part);
+  assert.match(await b.evaluate(()=>els.toast.textContent),/слиты с вашими/);
+  await b.evaluate(()=>autoSaveNow());
+  for(const part of ['Третий абзац — правка телефона.','Второй абзац — снова компьютер.'])assert.ok(tr().includes(part),'both on GitHub: '+part);
+  // Merged on save too, when the other device was faster and no refresh came first.
+  await typeAfter(b,'правка телефона',' и ещё');
+  await typeAfter(a,'Первый абзац, правка с компьютера',' (третья)');
+  await until(()=>tr().includes('(третья)'),'third autosave');
+  await b.evaluate(()=>autoSaveNow());
+  for(const part of ['правка телефона и ещё.','правка с компьютера (третья).','Второй абзац — снова компьютер.'])assert.ok(tr().includes(part),'merged save: '+part);
+  assert.match(await b.evaluate(()=>els.toast.textContent),/Слиты правки/);
+  assert.ok(/<!-- vychitka-reviewed s003 [a-f0-9]+ -->/.test(tr())||!/s003/.test(tr()),'review line kept as a line');
+  // The same paragraph on both devices: nothing is overwritten, the save stops.
+  await typeAfter(b,'Второй абзац',' (телефон)');
+  await typeAfter(a,'Второй абзац',' (компьютер)');
+  await until(()=>tr().includes('Второй абзац (компьютер)'),'conflicting autosave');
   const before=tr();
   await b.evaluate(()=>autoSyncTick('focus'));
-  assert.ok((await editor(b)).includes('Третий абзац — правка телефона.'),'own edit stays');
+  assert.ok((await editor(b)).includes('Второй абзац (телефон)'),'own edit stays');
   assert.match(await b.evaluate(()=>els.toast.textContent),/изменили на другом устройстве/);
   await b.evaluate(()=>autoSaveNow());
   assert.equal(tr(),before,'nothing overwritten on GitHub');
   assert.equal(await b.evaluate(()=>autoSync.blocked),true);
-  assert.ok(await b.evaluate(()=>notebook.data.docs['01 translation'].text.includes('правка телефона')),'draft kept for comparison');
+  assert.ok(await b.evaluate(()=>notebook.data.docs['01 translation'].text.includes('(телефон)')),'draft kept for comparison');
 
   // Autosave can be switched off: then only «Сохранить» writes.
   await a.evaluate(()=>localStorage.setItem('vychitka-autosync','off'));
   const kept=tr();await typeAfter(a,'Первый абзац, правка с компьютера',' и ещё');await pause(600);
   assert.equal(tr(),kept);assert.equal(await a.evaluate(()=>anyDirty()),true);
-  await a.evaluate(()=>saveAll());assert.ok(tr().includes('правка с компьютера и ещё.'));
+  await a.evaluate(()=>saveAll());assert.ok(tr().includes('правка с компьютера и ещё'));
   await a.evaluate(()=>localStorage.removeItem('vychitka-autosync'));
 
   // ---- The computer's book folder, kept in step with GitHub by the sync service.
@@ -128,14 +144,25 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
   assert.equal(await c.evaluate(()=>alignmentSlot('translation').editor.selectionStart),caret);
   assert.equal(await c.evaluate(()=>state.current.status),'review','status from the other device');
   assert.match(await c.evaluate(()=>els.toast.textContent),/Подтянуты правки/);
-  // Unsaved typing here + a pulled change: the folder keeps the pulled text, the typing stays.
+  // Unsaved typing here + the service pulled another paragraph: both kept, caret stays.
   await c.evaluate(()=>{autoSync.delay.local=60000;});
   await typeAfter(c,'Первый абзац',' (набрано здесь)');
-  const pulled=fm.replace('status: draft','status: review')+ru('Первый абзац.','Второй — снова телефон.','Третий — с телефона.')+'\n';
-  await c.evaluate(t=>disk.set('translation/01.md',t),pulled);
+  const typedAt=await c.evaluate(()=>alignmentSlot('translation').editor.selectionStart);
+  const review=fm.replace('status: draft','status: review');
+  await c.evaluate(t=>disk.set('translation/01.md',t),review+ru('Первый абзац.','Второй — снова телефон.','Третий — с телефона.')+'\n');
   await c.evaluate(()=>autoSyncTick('poll'));
-  assert.ok((await editor(c)).includes('Первый абзац (набрано здесь).'));
-  await c.evaluate(()=>autoSaveNow());assert.equal(await disk(),pulled);
+  const both=ru('Первый абзац (набрано здесь).','Второй — снова телефон.','Третий — с телефона.');
+  assert.equal(await editor(c),both);
+  assert.equal(await c.evaluate(()=>alignmentSlot('translation').editor.selectionStart),typedAt,'caret stays after the typed words');
+  await c.evaluate(()=>autoSaveNow());
+  assert.ok((await disk()).startsWith(review)&&(await disk()).includes(both),'merged text saved with fresh front matter');
+  // The same paragraph changed in both places: the folder keeps the pulled text, the typing stays.
+  await typeAfter(c,'Второй — снова телефон',' (и здесь)');
+  const clash=review+ru('Первый абзац (набрано здесь).','Второй — третья версия.','Третий — с телефона.')+'\n';
+  await c.evaluate(t=>disk.set('translation/01.md',t),clash);
+  await c.evaluate(()=>autoSyncTick('poll'));
+  assert.ok((await editor(c)).includes('Второй — снова телефон (и здесь).'));
+  await c.evaluate(()=>autoSaveNow());assert.equal(await disk(),clash);
   assert.equal(await c.evaluate(()=>autoSync.blocked),true);
   // The indicator tells when the service is down or stuck.
   await c.evaluate(()=>git.set('vychitka-sync.json',JSON.stringify({state:'ok',message:'Всё совпадает с GitHub',at:new Date(Date.now()-300000).toISOString()})));
@@ -150,6 +177,6 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
   await typeAfter(c,'Первый абзац',' без доступа');await pause(500);
   assert.equal(await disk(),onDisk);assert.match(await c.evaluate(()=>els.toast.textContent),/ждёт доступа к папке/);
   assert.deepEqual(errors,[]);
-  console.log('PASS: silent autosave to GitHub and to the folder, pull on return with the same pair/caret, review marks travel, status from the other device, unsaved work never replaced, switch-off, service requests and indicator, no access without a gesture.');
+  console.log('PASS: silent autosave to GitHub and to the folder, pull on return with the same pair/caret, review marks travel, status from the other device, other-paragraph edits merged on return and on save, same paragraph never replaced, switch-off, service requests and indicator, no access without a gesture.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
