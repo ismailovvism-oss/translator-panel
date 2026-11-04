@@ -14,6 +14,8 @@ const clean={complete:true,issues:[],questions};
  const browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],requests=[];
+  // These steps test the manual model (drafts wait for «Сохранить»), so autosave is off.
+  await page.addInitScript(()=>localStorage.setItem('vychitka-autosync','off'));
   page.on('pageerror',e=>errors.push(e.message));
   let replies=[],held=null;
   await page.route('https://openrouter.ai/api/v1/chat/completions',async route=>{

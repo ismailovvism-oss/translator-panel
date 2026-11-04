@@ -60,7 +60,7 @@
     const reviewed = !!p && workPairReviewed(p);
     return {
       active:true, workspace:notebook.id, label:state.current.label, title:state.current.title||state.current.label,
-      mode:state.mode, dirty:anyDirty() || state.drafts.size>0, backupSaved:!notebook.failed, onlyPending:reviewView.onlyPending,
+      mode:state.mode, dirty:anyDirty() || state.drafts.size>0, backupSaved:!notebook.failed, onlyPending:reviewView.onlyPending, savedAt:autoSync.savedAt,
       total:all.length, reviewed:reviewCatalogue().entries.filter(x=>x.reviewed).length,
       chapters:state.blocks.filter(b=>!b.header).map(b=>({label:b.label,title:b.title||b.label,status:b.status})),
       units:all.map(x=>({key:x.key,preview:x.preview,heading:x.heading||'',reviewed:x.entry.reviewed,paired:x.paired})),
@@ -154,6 +154,13 @@
         break;
       }
       case 'save': await saveAll();break;
+      // The shell decides when: a pause in typing, leaving the app or the section.
+      case 'autosave': if (unsavedMap().size) await saveAll({quiet:true});break;
+      // Back in the app: text changed on another device replaces an unedited section.
+      case 'refresh':
+        await autoRefresh();
+        if (session && state.current?.label === session.label) select(session.key);
+        break;
       case 'native': {
         let preferred;
         if(state.current && !state.current.draft){

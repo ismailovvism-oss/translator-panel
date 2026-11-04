@@ -20,11 +20,13 @@ import org.json.JSONObject;
 final class BookController implements CoreHost.Listener {
     /** Actions that leave the current section: typing during them has no paragraph to go to. */
     static final java.util.Set<String> LEAVING = new java.util.HashSet<>(java.util.Arrays.asList("chapter", "openFolder", "openBook", "openFile", "reopen"));
+    /** A pause in typing before the book is saved to GitHub by itself (each save is a commit there). */
+    static final long AUTOSAVE_DELAY = 20000;
     final MainActivity a;
     final CoreHost core;
-    boolean active, toolsVisible, ready, busy, loading, navigating, faulted, readOnly, slow;
+    boolean active, toolsVisible, ready, busy, loading, navigating, faulted, readOnly, slow, saving;
     int queuedMoves;
-    long readOnlyNotice, groupConfirm;
+    long readOnlyNotice, groupConfirm, autoSaveAt, autoSaveDelay = AUTOSAVE_DELAY;
     JSONObject state = new JSONObject(), current;
     String base = "";
     final Handler handler = new Handler(Looper.getMainLooper());
@@ -32,6 +34,7 @@ final class BookController implements CoreHost.Listener {
     // Buttons dim only for a long action (GitHub); quick moves never blink.
     final Runnable slowTask = () -> { slow = true; setNavEnabled(false); };
     final Runnable groupReset = () -> { groupConfirm = 0; decorate(); };
+    final Runnable autoSaveTask = this::autoSave;
     Runnable queued;
     ScrollView list;
     LinearLayout nav;
@@ -119,6 +122,9 @@ final class BookController implements CoreHost.Listener {
             loading=false;a.save(true);
         }
         applyEditable();
+        // Unsaved work (a review mark, a tool's edit) goes to the book after a pause.
+        if(active&&value.optBoolean("dirty")){if(autoSaveAt==0)scheduleAutoSave(autoSaveDelay);}
+        else{autoSaveAt=0;handler.removeCallbacks(autoSaveTask);}
         a.renderPeek();
     }
     private void applyEditable(){
@@ -131,6 +137,42 @@ final class BookController implements CoreHost.Listener {
         persistPending(false);
         state = copyWith(state,"dirty",true);
         decorate();handler.removeCallbacks(flushTask);handler.postDelayed(flushTask,180);
+        scheduleAutoSave(autoSaveDelay);
+    }
+    private void scheduleAutoSave(long delay){autoSaveAt=SystemClock.uptimeMillis()+delay;handler.removeCallbacks(autoSaveTask);handler.postDelayed(autoSaveTask,delay);}
+    /** Saves the book by itself: after a pause in typing, on leaving the section or the app. */
+    void autoSave(){
+        handler.removeCallbacks(autoSaveTask);autoSaveAt=0;
+        // Also from the full tools panel: leaving the app there must not keep work unsaved.
+        if(!ready||!active||faulted)return;
+        if(busy||navigating){scheduleAutoSave(1500);return;}
+        flush(()->{
+            if(!state.optBoolean("dirty")||busy||!active)return;
+            saving=true;busy=true;decorate();
+            core.call("autosave",obj(),(value,error)->{
+                busy=false;saving=false;
+                if(error!=null)notice(error,true);
+                // Only the book's state is taken: the field keeps whatever was typed meanwhile.
+                else state=value;
+                decorate();
+                Runnable nextJob=queued;queued=null;if(nextJob!=null)nextJob.run();
+            });
+        });
+    }
+    /** Back in the app: what was done on another device appears in the same field. */
+    void resume(){
+        if(!ready||!active||faulted||toolsVisible||busy||navigating)return;
+        busy=true;
+        core.call("refresh",obj(),(value,error)->{
+            busy=false;
+            if(error!=null)notice(error,true);
+            // Typing during the check goes to its paragraph first; the core refuses it there
+            // if the same paragraph was changed on the other device, so nothing is overwritten.
+            else if(!a.russian.getText().toString().equals(base))flush(null);
+            else apply(value);
+            decorate();
+            Runnable nextJob=queued;queued=null;if(nextJob!=null)nextJob.run();
+        });
     }
     private JSONObject editArgs() {
         return obj("workspace",state.optString("workspace"),"label",state.optString("label"),
@@ -203,6 +245,8 @@ final class BookController implements CoreHost.Listener {
                 if(error!=null){notice(error,true);applyEditable();finishNavigation();return;}
                 if(web){state=value;active=value.optBoolean("active");finishNavigation();return;}
                 settle(value,from);
+                // A finished section goes to GitHub right away, not after the usual pause.
+                if(LEAVING.contains(action)&&state.optBoolean("dirty"))scheduleAutoSave(1000);
             });
     }
     // Characters typed while the core worked belong to the paragraph they were typed in.
@@ -241,7 +285,8 @@ final class BookController implements CoreHost.Listener {
         else if(!current.optBoolean("paired"))info+=" · нужна сверка";
         if(current.optInt("questions")>0)info+=" · ? "+current.optInt("questions");
         if(state.optBoolean("onlyPending"))info+=" · непроверенные";
-        if(state.optBoolean("dirty"))info+=" · не сохранено в файлы";
+        if(saving)info+=" · сохраняю…";
+        else if(state.optBoolean("dirty"))info+=" · не сохранено";
         a.caption.setText(info);
         String heading=current.optString("heading").replaceFirst("^#+\\s*","").trim();
         String title=heading.isEmpty()?state.optString("title",state.optString("label","Вычитка")):heading;
@@ -397,7 +442,7 @@ final class BookController implements CoreHost.Listener {
             });
         }catch(Exception e){notice("Черновик телефона сохранён, но не восстановлен автоматически",true);}
     }
-    void pause(){persistPending(true);if(ready&&!busy&&!toolsVisible)flush(null);}
+    void pause(){persistPending(true);autoSave();}
     void destroy(){handler.removeCallbacksAndMessages(null);core.destroy();}
     private JSONObject copyWith(JSONObject source,String key,Object value){try{return new JSONObject(source.toString()).put(key,value);}catch(Exception e){return source;}}
 }

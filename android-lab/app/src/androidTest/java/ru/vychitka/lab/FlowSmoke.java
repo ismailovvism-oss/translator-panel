@@ -89,6 +89,8 @@ final class FlowSmoke {
             t.launch();t.waitKeyboard();
             for(int i=0;i<100&&!t.a.books.ready;i++)SystemClock.sleep(100);
             t.check(t.a.books.ready,"Shared core ready");
+            // Manual saving is checked here; saving by itself has its own suite (SyncSmoke).
+            t.main(()->t.a.books.autoSaveDelay=600000);
             try(java.io.InputStream in=t.getContext().getAssets().open("github-flow.js")){h.js(new String(in.readAllBytes(),StandardCharsets.UTF_8));}
             h.asyncJs("for(const k of Object.keys(localStorage))if(/^(vychitka\\.notebook\\.v1|android\\.focus):github:fixture/.test(k))localStorage.removeItem(k);await connectGitHub('fixture','book','main','android-offline-fixture')");
             h.apply(h.call("native",new JSONObject()));t.waitKeyboard();h.settle();

@@ -474,6 +474,7 @@ public class MainActivity extends Activity {
         // A recreated Activity can reuse an already focused window and receive no new
         // window-focus transition. Request input on entry as well as on focus changes.
         if (russian != null && (books == null || !books.toolsVisible)) root.post(() -> keepKeyboard(panel.equals("source") ? sourceEditor : russian));
+        if (books != null) books.resume();
     }
 
     @SuppressLint("GestureBackNavigation") // Legacy API 26–32 only; API 33+ uses panelBack above.

@@ -7,6 +7,8 @@ const translation='## Заголовок\n\nЕдинобожие — основ�
  const browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
  try{
   const context=await browser.newContext({viewport:{width:1440,height:960}}),page=await context.newPage(),errors=[];
+  // These steps test the manual model (drafts wait for «Сохранить»), so autosave is off.
+  await page.addInitScript(()=>localStorage.setItem('vychitka-autosync','off'));
   page.on('pageerror',e=>errors.push(e.message));
   const url=pathToFileURL(path.join(__dirname,'../vychitka.html')).href;
   const screenshot=async name=>{if(process.env.WORKFLOW_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.WORKFLOW_SCREENSHOT_DIR,name+'.png')});};

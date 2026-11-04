@@ -8,6 +8,8 @@ const longRu='## Заголовок длинного абзаца\n\n'+('Дли�
  const browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:960}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  // These steps test the manual model (drafts wait for «Сохранить»), so autosave is off.
+  await page.addInitScript(()=>localStorage.setItem('vychitka-autosync','off'));
   await page.goto(pathToFileURL(path.join(__dirname,'../vychitka.html')).href);await page.waitForSelector('.editor');
   const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
   const sample=()=>page.evaluate(()=>PAIR_ROLES.map(role=>{const s=alignmentSlot(role),b=alignmentBounds(s),h=s.editor.clientHeight;

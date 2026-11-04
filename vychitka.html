@@ -1369,7 +1369,20 @@ function esc(s){
 }
 
 let toastTimer = null;
+// Автосохранение (см. «сохраняет сама» ниже). Состояние объявлено до toast():
+// предупреждения фоновых сохранений не повторяются каждые пару секунд.
+const AUTOSYNC_KEY = "vychitka-autosync";   // "off" — только кнопка «Сохранить»
+const autoSync = { timer:null, quiet:false, blocked:false, refreshing:false, lastPull:0, lastWarn:"", lastWarnAt:0, conflictLabel:null, savedAt:0,
+  // пауза в наборе перед записью и частота проверки чужих правок (мс)
+  delay:{ local:1500, github:20000 }, poll:{ local:4000, github:60000 } };
+// Записи файлов идут по одной: фоновое сохранение и кнопка не пишут одновременно.
+let saveQueue = Promise.resolve();
+function queueSave(fn){ const run = saveQueue.then(fn, fn); saveQueue = run.catch(() => {}); return run; }
 function toast(msg, warn){
+  if(warn && autoSync.quiet){
+    if(msg === autoSync.lastWarn && Date.now() - autoSync.lastWarnAt < 60000) return;
+    autoSync.lastWarn = msg; autoSync.lastWarnAt = Date.now();
+  }
   els.toast.textContent = msg;
   els.toast.classList.toggle("warn", !!warn);
   els.toast.classList.add("show");
@@ -4213,9 +4226,9 @@ function jumpFootnoteAtCursor(slot){
 // сохранить файл окна по его роли (для окна сносок — файл ведомого окна)
 function saveSlotByRole(slot){
   if(!slot) return;
-  if(slot.role === "translation") saveTranslation(slot);
-  else if(slot.role === "source") saveSource(slot);
-  else if(slot.role === "variant") saveVariant(slot);
+  if(slot.role === "translation") queueSave(() => saveTranslation(slot));
+  else if(slot.role === "source") queueSave(() => saveSource(slot));
+  else if(slot.role === "variant") queueSave(() => saveVariant(slot));
 }
 
 /* ---- черновики: несохранённое содержимое окон удерживается в памяти сессии,
@@ -4639,7 +4652,7 @@ async function saveTranslation(slot){
       if(!h){ h = await state.fs.getFile("translation", `${b.label}.md`, true); ts.fileHandle = h; b.trHandle = h; }
       const body=ts.editor.value;await writeFile(h, body);
       ts.savedText = body; clearDraft(ts); updateDirtyUI();
-      toast("Сохранено");
+      savedToast("Сохранено");
     }catch(e){ console.error(e); toast("Ошибка записи: " + e.message, true); }
     return;
   }
@@ -4650,7 +4663,7 @@ async function saveTranslation(slot){
     const fresh=await verifySavedBase(ts.fileHandle,ts.savedText,"translation");if(fresh)ts.fmLines=fresh;
     await writeFile(ts.fileHandle, buildTranslation(ts.fmLines, body));
     ts.savedText = body; clearDraft(ts); updateDirtyUI();
-    toast("Сохранено");
+    savedToast("Сохранено");
   }catch(e){ console.error(e); toast("Ошибка записи: " + e.message, true); }
 }
 
@@ -4668,7 +4681,7 @@ async function saveVariant(slot){
     }
     const body=slot.editor.value;await writeFile(h, body);
     slot.savedText = body; clearDraft(slot); updateDirtyUI();
-    toast("Вариант сохранён: " + slot.label);
+    savedToast("Вариант сохранён: " + slot.label);
   }catch(e){ console.error(e); toast("Ошибка записи варианта: " + e.message, true); }
 }
 
@@ -4686,7 +4699,7 @@ async function saveSource(slot){
     }
     const body=slot.editor.value;await writeFile(h, body);   // оригинал без фронтматтера — тело как есть
     slot.savedText = body; clearDraft(slot); updateDirtyUI();
-    toast("Оригинал сохранён");
+    savedToast("Оригинал сохранён");
   }catch(e){ console.error(e); toast("Ошибка записи оригинала: " + e.message, true); }
 }
 
@@ -4738,14 +4751,26 @@ async function saveDraftByKey(key){
   return label + ": " + slotKeyName(sk);
 }
 
-// сохранить всё несохранённое: живые окна текущего раздела + черновики остальных
-async function saveAll(){
-  if(state.current && state.current.draft) return commitDraft();
-  if(!(await ensureWritable())){ toast("Нет прав на запись", true); return; }
+// сохранить всё несохранённое: живые окна текущего раздела + черновики остальных.
+// quiet — фоновое сохранение: без сообщений об успехе, без запроса прав и без
+// превращения черновика в новый раздел.
+function saveAll(opts){ return queueSave(() => saveAllNow(opts)); }
+function savedToast(msg){ if(!autoSync.quiet) toast(msg); }
+async function saveAllNow({quiet=false}={}){
+  if(state.current && state.current.draft) return quiet ? undefined : commitDraft();
+  autoSync.quiet = quiet;
+  try{
+  let writable = false;
+  try{ writable = quiet ? await autoSyncWritable() : await ensureWritable(); }catch{}
+  if(!writable){
+    if(!quiet) toast("Нет прав на запись", true);
+    else { autoSync.blocked = true; toast("Автосохранение ждёт доступа к папке — нажмите «Сохранить»", true); }
+    return;
+  }
   // Сначала проверяем обе стороны пары, чтобы обнаруженный конфликт не оставил
   // на диске сохранённую лишь наполовину связь.
   try{for(const s of state.slots)if(slotDirty(s)&&s.fileHandle)await verifySavedBase(s.fileHandle,s.savedText,s.role);}
-  catch(e){notebookCapture(true);toast("Сохранение остановлено: "+e.message,true);return;}
+  catch(e){notebookCapture(true);if(quiet)autoSync.blocked=true;toast("Сохранение остановлено: "+e.message,true);return;}
   let saved = 0; const failed = [];
   if(state.current){
     for(const s of state.slots){
@@ -4763,9 +4788,158 @@ async function saveAll(){
     catch(e){ failed.push(k + " — " + e.message); }
   }
   updateDirtyUI();
-  if(failed.length) toast(`Сохранено окон: ${saved}; не удалось: ${failed.join("; ")}`, true);
-  else if(saved) toast(`Сохранено всё — окон: ${saved}`);
-  else toast("Несохранённых изменений нет");
+  if(failed.length){ if(quiet) autoSync.blocked = true; toast(`Сохранено окон: ${saved}; не удалось: ${failed.join("; ")}`, true); }
+  else if(saved){ autoSync.savedAt = Date.now(); savedToast(`Сохранено всё — окон: ${saved}`); }
+  else savedToast("Несохранённых изменений нет");
+  } finally { autoSync.quiet = false; syncStateShow(); }
+}
+
+/* ---- сохраняет сама и подтягивает правки других устройств ----
+   Телефон и компьютер работают с одной книгой, поэтому текст не ждёт кнопки.
+   Правка уходит в файл после короткой паузы в наборе (в GitHub — реже: там
+   каждое сохранение отдельный коммит) и когда окно теряет фокус. Вернувшись к
+   окну, «Вычитка» перечитывает открытые файлы: текст, изменённый на другом
+   устройстве, встаёт на место, если здесь нет своей несохранённой правки. Свою
+   правку чужая версия не заменяет никогда — сохранение остановится, как раньше.
+   Папку книги с GitHub связывает служба sync/vychitka-sync.py; её состояние
+   лежит в .git/vychitka-sync.json и показывается рядом с кнопкой «Сохранить». */
+function autoSyncOn(){ try{ return localStorage.getItem(AUTOSYNC_KEY) !== "off"; }catch{ return true; } }
+// В Android-приложении сроки задаёт оболочка: пауза в наборе, уход в фон, возврат.
+function autoSyncDriven(){ return !window.NativeCore; }
+function autoSyncGitHub(){ return state.fs?.kind === "github"; }
+// Фоновое сохранение не просит прав: без жеста пользователя браузер откажет.
+async function autoSyncWritable(){
+  if(state.fs?.kind === "local" && state.rootHandle?.queryPermission)
+    return (await state.rootHandle.queryPermission({ mode: "readwrite" })) === "granted";
+  return ensureWritable();
+}
+function autoSaveSoon(){
+  clearTimeout(autoSync.timer); autoSync.timer = null; autoSync.blocked = false;
+  if(!autoSyncOn() || !autoSyncDriven() || !state.fs) return;
+  autoSync.timer = setTimeout(() => autoSaveNow(), autoSyncGitHub() ? autoSync.delay.github : autoSync.delay.local);
+}
+function autoSaveNow(){
+  clearTimeout(autoSync.timer); autoSync.timer = null;
+  if(!autoSyncOn() || !state.fs || autoSync.blocked || state.current?.draft || !unsavedMap().size) return saveQueue;
+  return saveAll({ quiet: true });
+}
+// Перечитать открытые файлы раздела. Изменённые на другом устройстве окна без
+// своих правок перезагружаются на том же месте; true — если что-то обновилось.
+async function autoRefresh(){
+  if(!autoSyncOn() || !state.fs || !state.current || state.current.draft || autoSync.refreshing) return false;
+  autoSync.refreshing = true;
+  try{
+    await saveQueue;   // своя правка сначала дописывается в файл
+    const b = state.current, changed = new Set();
+    let conflict = false, fm = null;
+    for(const s of state.slots){
+      if(!s.editor || !s.fileHandle || !["source","translation","variant"].includes(s.role)) continue;
+      let raw;
+      try{ raw = normNL(await readFile(s.fileHandle)); }catch{ continue; }
+      if(state.current !== b) return false;
+      let body = raw;
+      if(s.role === "translation" && state.mode === "folder"){ const p = splitFrontmatter(raw); body = editorBody(p.body, "translation"); fm = p.fmLines; }
+      else if(s.role === "translation") body = editorBody(raw, "translation");
+      if(savedBodiesEqual(body, s.savedText, s.role)) continue;
+      if(slotDirty(s)) conflict = true; else changed.add(slotKeyOf(s));
+    }
+    if(fm){   // статус и заголовок раздела могли поменять на другом устройстве
+      const st = fmGet(fm, "status"), title = fmGet(fm, "title") || "";
+      if(STATUSES.includes(st) && st !== b.status){ b.status = st; renderStatusBar(st); renderCounts(); renderList(); }
+      if(title !== (b.title || "") && document.activeElement !== els.bhTitle){ b.title = title; els.bhTitle.value = title; renderList(); }
+    }
+    if(conflict && autoSync.conflictLabel !== b.label){
+      autoSync.conflictLabel = b.label;
+      toast("Этот раздел изменили на другом устройстве, а здесь есть несохранённая правка. Чужой текст её не заменит; сравните версии: «Ещё → Черновики и история».", true);
+    }
+    if(!conflict) autoSync.conflictLabel = null;
+    // Набранное, пока читались файлы, важнее: такой раздел обновится в следующий раз.
+    if(!changed.size || state.slots.some(s => changed.has(slotKeyOf(s)) && slotDirty(s))) return false;
+    const active = document.activeElement, inEditor = state.slots.some(s => s.editor && s.editor === active);
+    notebookBookmark();
+    const mark = notebook.data?.bookmark ? { ...notebook.data.bookmark } : null;
+    const scrolls = new Map(state.slots.filter(s => s.editor).map(s => [slotKeyOf(s), s.editor.scrollTop]));
+    await renderSlots({ reloadKeys: changed });
+    if(state.current !== b) return true;
+    for(const s of state.slots){
+      const top = scrolls.get(slotKeyOf(s));
+      if(s.editor && top != null){ s.editor.scrollTop = top; if(s.backdrop) s.backdrop.scrollTop = top; }
+    }
+    if(mark && inEditor){ notebook.resume = mark; notebookRestorePosition(); }
+    toast("Подтянуты правки с другого устройства");
+    return true;
+  } finally { autoSync.refreshing = false; }
+}
+// Служба папки книги: .git/vychitka-sync.json — что с GitHub; .git/vychitka-sync-now —
+// просьба не ждать очередного опроса («pull» — забрать, «push» — отправить сразу).
+async function syncGitDir(){
+  if(state.fs?.kind !== "local" || !state.rootHandle) return null;
+  try{ return await state.rootHandle.getDirectoryHandle(".git"); }catch{ return null; }
+}
+async function syncStateRead(){
+  const dir = await syncGitDir();
+  if(!dir) return null;
+  try{ return JSON.parse(await (await (await dir.getFileHandle("vychitka-sync.json")).getFile()).text()); }catch{ return null; }
+}
+async function syncRequest(kind){
+  const dir = await syncGitDir();
+  if(!dir || !(await syncStateRead())) return;   // книгу не обслуживает служба — в .git не пишем
+  try{ const w = await (await dir.getFileHandle("vychitka-sync-now", { create: true })).createWritable(); await w.write(kind); await w.close(); }catch{}
+}
+const hhmm = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); };
+async function syncStateShow(){
+  const el = $("syncState");
+  if(!el) return;
+  let text = "", title = "", tone = "";
+  if(autoSyncGitHub()){
+    if(autoSync.savedAt){ text = "✓ GitHub " + hhmm(autoSync.savedAt); title = "Сохранено в GitHub — другое устройство увидит при открытии"; }
+  } else {
+    const st = await syncStateRead();
+    if(st){
+      const times = [st.lastPush && "отправлено " + hhmm(st.lastPush), st.lastPull && "подтянуто " + hhmm(st.lastPull)].filter(Boolean).join(" · ");
+      title = st.message + (times ? " · " + times : "");
+      if(Date.now() - new Date(st.at) > 90000){ text = "GitHub: служба не работает"; tone = "warn"; title = "Служба синхронизации не отвечает — правки не уходят на телефон. Перезапуск: systemctl --user restart vychitka-sync"; }
+      else if(["ok","pushed","pulled"].includes(st.state)) text = "✓ GitHub";
+      else if(st.state === "waiting") text = "↑ GitHub…";
+      else if(st.state === "conflict"){ text = "GitHub: конфликт"; tone = "bad"; }
+      else if(st.state === "offline"){ text = "GitHub: нет связи"; tone = "warn"; }
+      else if(st.state === "paused") text = "GitHub: пауза";
+      else { text = "GitHub: ждёт"; tone = "warn"; }
+    }
+  }
+  el.textContent = text; el.title = title; el.hidden = !text; el.dataset.tone = tone;
+}
+async function autoSyncTick(trigger){
+  if(!autoSyncDriven() || !autoSyncOn() || !state.fs) return;
+  if(trigger !== "poll") syncRequest("pull");
+  const every = autoSyncGitHub() ? autoSync.poll.github : autoSync.poll.local;
+  if(trigger === "poll" && Date.now() - autoSync.lastPull < every) return;
+  autoSync.lastPull = Date.now();
+  await autoRefresh();
+  await syncStateShow();
+}
+function autoSyncLeave(){ autoSaveNow().then(() => syncRequest("push")); }
+function setupAutoSync(){
+  const style = document.createElement("style");
+  style.textContent = `#syncState{font:12px var(--ui);color:var(--ink-soft);white-space:nowrap;margin-inline-start:6px}#syncState[data-tone=warn]{color:#965620}#syncState[data-tone=bad]{color:#a33a2a;font-weight:600}`;
+  document.head.append(style);
+  const el = document.createElement("span"); el.id = "syncState"; el.hidden = true; el.setAttribute("role", "status");
+  els.dirty.after(el);
+  const menu = $("appMenu").querySelector(".menu-content");
+  const toggle = workButton("", () => {
+    try{ localStorage.setItem(AUTOSYNC_KEY, autoSyncOn() ? "off" : "on"); }catch{}
+    label();
+    toast(autoSyncOn() ? "Правки сохраняются сами и подтягиваются с других устройств" : "Автосохранение выключено: сохраняйте кнопкой «Сохранить»");
+    if(autoSyncOn()) autoSaveSoon();
+  }, menu);
+  const label = () => { toggle.textContent = autoSyncOn() ? "Автосохранение: включено" : "Автосохранение: выключено"; };
+  label();
+  document.addEventListener("input", e => { if(e.target.matches?.(".editor")) autoSaveSoon(); });
+  window.addEventListener("focus", () => autoSyncTick("focus"));
+  window.addEventListener("blur", () => { if(autoSyncDriven()) autoSyncLeave(); });
+  window.addEventListener("pagehide", () => { if(autoSyncDriven()) autoSaveNow(); });
+  document.addEventListener("visibilitychange", () => { if(!autoSyncDriven()) return; if(document.hidden) autoSyncLeave(); else autoSyncTick("visible"); });
+  setInterval(() => { if(!document.hidden) autoSyncTick("poll"); }, 2000);
 }
 
 async function startTranslation(){
@@ -4790,7 +4964,9 @@ async function startTranslation(){
 
 // изменить заголовок блока — пишем только title: во фронтматтер перевода
 // (файлы НЕ переименовываются)
-async function saveTitle(){
+// Заголовок и статус пишут файл перевода — в общей очереди с сохранениями.
+function saveTitle(){ return queueSave(saveTitleNow); }
+async function saveTitleNow(){
   const b = state.current;
   if(!b) return;
   const newTitle = els.bhTitle.value.trim();
@@ -5668,7 +5844,8 @@ function saveSettings(){
   toast("Настройки сохранены");
 }
 
-async function setStatus(newStatus){
+function setStatus(newStatus){ return queueSave(() => setStatusNow(newStatus)); }
+async function setStatusNow(newStatus){
   const b = state.current, ts = state.transSlot;
   if(!b || !ts) return;
   if(newStatus==="verified" && notebook.data?.notes.some(n=>n.pair.label===b.label && !n.resolved && n.text.trim())){
@@ -5727,7 +5904,7 @@ function saveFocused(){
     else saveSlotByRole(s);
     return;
   }
-  if(state.transSlot && state.transSlot.fileHandle) saveTranslation();
+  if(state.transSlot && state.transSlot.fileHandle) queueSave(() => saveTranslation());
 }
 
 /* ===================== поиск и замена (Ctrl+F) =====================
@@ -6514,7 +6691,7 @@ els.panes.addEventListener("click", (e) => {
   if(sp){ setCollapsed(parseInt(sp.closest(".pane").dataset.index, 10), false); return; }
   const sv = e.target.closest("[data-action='save-variant']");
   if(sv){
-    saveVariant(state.slots[parseInt(sv.closest(".pane").dataset.index, 10)]);
+    { const s = state.slots[parseInt(sv.closest(".pane").dataset.index, 10)]; queueSave(() => saveVariant(s)); }
     return;
   }
   const tg = e.target.closest("[data-action='toggle-sync']");
@@ -6535,12 +6712,12 @@ els.panes.addEventListener("click", (e) => {
   }
   const ss = e.target.closest("[data-action='save-source']");
   if(ss){
-    saveSource(state.slots[parseInt(ss.closest(".pane").dataset.index, 10)]);
+    { const s = state.slots[parseInt(ss.closest(".pane").dataset.index, 10)]; queueSave(() => saveSource(s)); }
     return;
   }
   const st = e.target.closest("[data-action='save-translation']");
   if(st){
-    saveTranslation(state.slots[parseInt(st.closest(".pane").dataset.index, 10)]);
+    { const s = state.slots[parseInt(st.closest(".pane").dataset.index, 10)]; queueSave(() => saveTranslation(s)); }
     return;
   }
   const sf = e.target.closest("[data-action='save-footnotes']");
@@ -6818,7 +6995,8 @@ function setupErgonomicUI(){
   document.addEventListener("scroll",e=>{if(!e.target.closest?.(".menu-content"))closeUIMenus();},true);
 }
 /* ===================== рабочая тетрадь книги =====================
-   Тексты в файлах меняются только по «Сохранить». Браузерная копия отделена
+   Тексты в файлах меняются по «Сохранить» и автосохранением (см. «сохраняет
+   сама»). Браузерная копия отделена
    от API-ключей. FSA isSameEntry различает одноимённые папки и файлы. */
 const notebook = { id:null, data:null, suspended:0, conflicts:new Set(), failed:false, resume:null };
 const notebookEmpty = () => ({docs:{},history:[],notes:[],reviews:{},glossary:[],bookmark:null,conflictCopies:{}});
@@ -7391,7 +7569,7 @@ async function reviewWriteSection(s,pairs,reviewed){
     if(!reviewApplyEditor(alignmentSlot("translation"),reviewPlanEdits(s.docs,pairs,reviewed)))return {error:"редактор не принял правку"};
     reviewStateChanged();
     if(!clean||!alignmentSlot("translation").fileHandle)return {unsaved:true};
-    await saveTranslation(alignmentSlot("translation"));
+    await queueSave(() => saveTranslation(alignmentSlot("translation")));
     return slotDirty(alignmentSlot("translation"))?{error:"не удалось записать файл; отметки остались в редакторе"}:{written:true};
   }
   if(s.read.draft)return {error:"есть несохранённые правки — откройте раздел, сохраните его и повторите перенос"};
@@ -8503,6 +8681,7 @@ function showModelComparison(){
 }
 setupErgonomicUI();
 setupNotebookUI();
+setupAutoSync();
 setupWorkFocus();
 
 /* ===================== запуск ===================== */

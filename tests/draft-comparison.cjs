@@ -5,6 +5,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
  const browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:960}}),errors=[];
+  // These steps test the manual model (drafts wait for «Сохранить»), so autosave is off.
+  await page.addInitScript(()=>localStorage.setItem('vychitka-autosync','off'));
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(pathToFileURL(path.join(__dirname,'../vychitka.html')).href);await page.waitForSelector('.editor');
   async function fixture(id,role,base,draft,disk){

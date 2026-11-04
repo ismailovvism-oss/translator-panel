@@ -1,0 +1,13 @@
+[Unit]
+Description=Вычитка: папки книг ↔ GitHub (телефон и компьютер видят одно и то же)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/projects/apps/translator-panel/sync/vychitka-sync.py run
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
