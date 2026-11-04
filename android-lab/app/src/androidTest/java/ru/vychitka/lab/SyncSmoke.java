@@ -76,6 +76,26 @@ final class SyncSmoke {
             t.check(!t.a.books.current.getBoolean("reviewed"),"Changed text needs a new review");
             t.check(f.core("testGitHub.files['source/01.md'].text===testGitHub.source").equals("true"),"Arabic source untouched");
 
+            // A paragraph inserted above by the computer while the phone edits further down:
+            // the save merges both, and the phone keeps editing its own paragraph.
+            t.main(()->t.a.books.autoSaveDelay=600000);
+            h.apply(h.call("select",BookController.obj("key","ru:3")));h.settle();
+            t.check(f.text().equals("Третий абзац."),"Third paragraph open: "+f.text());
+            t.main(()->t.a.russian.setSelection(t.a.russian.length()));
+            f.type(" С телефона.");h.settle();
+            computer("<!-- s002a -->","Вставка с компьютера.\n\n<!-- s002a -->","computer-insert");
+            f.smooth("merge with an insertion above",()->{t.main(()->t.a.books.autoSave());
+                waitFor(()->file().contains("Третий абзац. С телефона.")&&file().contains("Вставка с компьютера."),8000);});
+            t.check(file().contains("Вставка с компьютера.\n\n<!-- s002a -->")&&file().contains("<!-- s003 -->\nТретий абзац. С телефона."),"Both edits merged on GitHub: "+file());
+            t.check(waitFor(()->t.a.books.current.optString("key").equals("ru:4"),5000),"The phone follows its paragraph: "+t.a.books.current.optString("key"));
+            t.check(f.text().equals("Третий абзац. С телефона."),"Field unchanged by the merge: "+f.text());
+            f.type(" Ещё.");h.settle();
+            t.check(f.paragraph("ru:4").equals("Третий абзац. С телефона. Ещё.")&&f.paragraph("ru:1").equals("Вставка с компьютера."),"Typing after the merge lands in the same paragraph: "+f.paragraph("ru:4"));
+            t.main(()->t.a.books.autoSave());
+            t.check(waitFor(()->file().contains("Третий абзац. С телефона. Ещё."),8000),"Saved after the merge: "+file());
+            h.apply(h.call("select",BookController.obj("key","ru:0")));h.settle();
+            t.check(f.text().equals("Первый абзац, исправлен на компьютере."),"Back on the first paragraph: "+f.text());
+
             // Typing right after coming back, while the other device changed the same paragraph:
             // the typing is kept on the phone and nothing in the book is overwritten.
             h.js("testGitHub.delay=1500");
