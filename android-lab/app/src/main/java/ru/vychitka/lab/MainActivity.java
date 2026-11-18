@@ -75,6 +75,8 @@ public class MainActivity extends Activity {
     static final int[] ZONE_ORDER = {0, 3, 1, 2};
     Boolean sourceInBook;
     boolean held, locked, starting = true;
+    /** An article is open: no original to hold, paragraphs may be Arabic or Russian. */
+    boolean articleOn;
     String panel = "editor";
     int ruOpacity, arOpacity, ruSize, arSize, zone, zoneSize, arFont, ruFont, arColor, ruColor;
     int ruStart, ruEnd, ruScroll, arScroll;
@@ -163,7 +165,7 @@ public class MainActivity extends Activity {
         heading = new LinearLayout(this) {
             // In the «Заголовок» mode the whole title block holds the original, even over
             // the title's tooltip, which would otherwise take the touch.
-            @Override public boolean onInterceptTouchEvent(MotionEvent event) { return zone == 3 && panel.equals("editor"); }
+            @Override public boolean onInterceptTouchEvent(MotionEvent event) { return zone == 3 && panel.equals("editor") && !articleOn; }
         };
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -217,6 +219,22 @@ public class MainActivity extends Activity {
         russian.setId(View.generateViewId());
         russian.setHint("Пишите русский перевод…");
         russian.setContentDescription("Русский перевод");
+        // In an article the selection menu offers a remark to the selected words.
+        russian.setCustomSelectionActionModeCallback(new android.view.ActionMode.Callback() {
+            @Override public boolean onCreateActionMode(android.view.ActionMode mode, android.view.Menu menu) {
+                if (books != null && books.article && books.current != null && !books.current.has("remark") && !books.current.has("note"))
+                    menu.add(android.view.Menu.NONE, R.id.remark_action, 0, "✎ Замечание");
+                return true;
+            }
+            @Override public boolean onPrepareActionMode(android.view.ActionMode mode, android.view.Menu menu) { return false; }
+            @Override public boolean onActionItemClicked(android.view.ActionMode mode, android.view.MenuItem item) {
+                if (item.getItemId() != R.id.remark_action || books == null) return false;
+                books.remarkTap();
+                mode.finish();
+                return true;
+            }
+            @Override public void onDestroyActionMode(android.view.ActionMode mode) { }
+        });
         // Service lines (anchors, review marks, headings, a footnote's marker): read-only,
         // on request, always two lines high so moving between paragraphs never shifts the field.
         LinearLayout writing = column();
@@ -348,7 +366,7 @@ public class MainActivity extends Activity {
             long lastTap;
             @SuppressLint("ClickableViewAccessibility")
             @Override public boolean onTouch(View v, MotionEvent event) {
-                if (zone != 3 || !panel.equals("editor")) return false;
+                if (zone != 3 || !panel.equals("editor") || articleOn) return false;
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         held = true;
@@ -408,8 +426,16 @@ public class MainActivity extends Activity {
         if (footer.getVisibility() != visibility) footer.setVisibility(visibility);
     }
 
+    /** Entering or leaving an article: nothing to hold there, and each paragraph takes its own direction. */
+    void articleMode(boolean on) {
+        if (articleOn == on) return;
+        articleOn = on;
+        russian.setTextDirection(on ? View.TEXT_DIRECTION_FIRST_STRONG_LTR : View.TEXT_DIRECTION_LTR);
+        applyZone();
+    }
+
     void renderPeek() {
-        boolean visible = (held || locked) && panel.equals("editor");
+        boolean visible = (held || locked) && panel.equals("editor") && !articleOn;
         arabicScroll.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
         arabic.setAlpha(arOpacity / 100f);
         russian.setAlpha(visible ? ruOpacity / 100f : 1f);
@@ -422,7 +448,8 @@ public class MainActivity extends Activity {
         lock.setBackground(surface(locked ? SELECTED : PAPER));
         if (panel.equals("source")) caption.setText("Вставьте свой арабский текст");
         else if (panel.equals("settings")) caption.setText("Видимость, шрифты и зона удержания");
-        else caption.setText(saveFailed ? "Не удалось сохранить · скопируйте текст"
+        // A list keeps the line its own panel wrote (a lost window focus must not replace it).
+        else if (!panel.equals("list")) caption.setText(saveFailed ? "Не удалось сохранить · скопируйте текст"
             : visible ? "Оригинал виден · пишем перевод"
             : "Перевод · автосохранение на телефоне");
         applyFooter();
@@ -500,15 +527,15 @@ public class MainActivity extends Activity {
 
     void applyZone() {
         held = false;
-        leftHold.setVisibility(zone == 1 ? View.VISIBLE : View.GONE);
-        rightHold.setVisibility(zone == 2 ? View.VISIBLE : View.GONE);
+        leftHold.setVisibility(zone == 1 && !articleOn ? View.VISIBLE : View.GONE);
+        rightHold.setVisibility(zone == 2 && !articleOn ? View.VISIBLE : View.GONE);
         leftHold.getLayoutParams().width = dp(zoneSize);
         rightHold.getLayoutParams().width = dp(zoneSize);
         // Footer keeps its geometry even when the hold zone moves to a side.
         bottomHold.setVisibility(zone == 0 ? View.VISIBLE : View.INVISIBLE);
         footer.getLayoutParams().height = dp(zone == 0 ? zoneSize + 8 : 64);
-        heading.setClickable(zone == 3);
-        heading.setContentDescription(zone == 3 ? "Заголовок: удерживайте — виден оригинал, двойное касание закрепляет" : null);
+        heading.setClickable(zone == 3 && !articleOn);
+        heading.setContentDescription(zone == 3 && !articleOn ? "Заголовок: удерживайте — виден оригинал, двойное касание закрепляет" : null);
         workspace.requestLayout();
         footer.requestLayout();
         renderPeek();
@@ -539,6 +566,7 @@ public class MainActivity extends Activity {
         sourceEditor.setVisibility(next.equals("source") ? View.VISIBLE : View.GONE);
         controls.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);
         done.setVisibility(next.equals("editor") ? View.GONE : View.VISIBLE);
+        done.setText(articleOn ? "К статье" : "К переводу");
         title.setText(next.equals("settings") ? "Настройки" : next.equals("source") ? "Оригинал" : "Вычитка");
         sourceButton.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);
         settingsButton.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);

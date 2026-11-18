@@ -12,6 +12,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.ProgressBar;
 import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -19,12 +20,18 @@ import org.json.JSONObject;
 /** Coordinates one native editable paragraph with the core's complete, persistent book. */
 final class BookController implements CoreHost.Listener {
     /** Actions that leave the current section: typing during them has no paragraph to go to. */
-    static final java.util.Set<String> LEAVING = new java.util.HashSet<>(java.util.Arrays.asList("chapter", "openFolder", "openBook", "openFile", "reopen"));
+    static final java.util.Set<String> LEAVING = new java.util.HashSet<>(java.util.Arrays.asList("chapter", "openFolder", "openBook", "openFile", "reopen", "articleOpen", "articlePick"));
+    /** After a save that did not go through (no network), an article tries again by itself. */
+    static final long RETRY_DELAY = 60000;
     /** A pause in typing before the book is saved to GitHub by itself (each save is a commit there). */
     static final long AUTOSAVE_DELAY = 20000;
     final MainActivity a;
     final CoreHost core;
     boolean active, toolsVisible, ready, busy, loading, navigating, faulted, readOnly, slow, saving;
+    /** An article is open: one Markdown file without an original, remarks live in its text. */
+    boolean article;
+    long removeConfirm;
+    String removeKey = "";
     int queuedMoves;
     long readOnlyNotice, groupConfirm, autoSaveAt, autoSaveDelay = AUTOSAVE_DELAY;
     JSONObject state = new JSONObject(), current;
@@ -35,10 +42,12 @@ final class BookController implements CoreHost.Listener {
     final Runnable slowTask = () -> { slow = true; setNavEnabled(false); };
     final Runnable groupReset = () -> { groupConfirm = 0; decorate(); };
     final Runnable autoSaveTask = this::autoSave;
+    final Runnable statusTask = this::readStatus;
     Runnable queued;
     ScrollView list;
     LinearLayout nav;
-    Button previous, review, next, original;
+    Button previous, review, next, original, remarks;
+    ProgressBar progress;
 
     BookController(MainActivity activity) {
         a = activity;
@@ -55,10 +64,20 @@ final class BookController implements CoreHost.Listener {
         nav.addView(review,new LinearLayout.LayoutParams(0,a.dp(48),1));
         nav.addView(next,new LinearLayout.LayoutParams(a.dp(48),a.dp(48)));
         nav.addView(original,new LinearLayout.LayoutParams(0,a.dp(48),1));
+        // An article has no original: its place is taken by the list of remarks.
+        remarks = a.button("Замечания", "Список замечаний к статье", ()->remarksPanel(null));
+        remarks.setVisibility(View.GONE);
+        nav.addView(remarks,new LinearLayout.LayoutParams(0,a.dp(48),1));
         // Large system fonts on a narrow phone: the label shrinks instead of wrapping and clipping.
-        for(Button b:new Button[]{review,original}){b.setMaxLines(1);b.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);}
+        for(Button b:new Button[]{review,original,remarks}){b.setMaxLines(1);b.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);}
         nav.setVisibility(View.GONE);
         a.root.addView(nav,a.root.indexOfChild(a.footer));
+        // Fits inside the existing 56dp heading; never changes the editor's height.
+        progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));
+        progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(MainActivity.LINE));
+        progress.setVisibility(View.GONE);
+        a.heading.addView(progress,new LinearLayout.LayoutParams(-1,a.dp(3)));
         // Disabling a focused EditText closes the keyboard and changes the layout.
         // A paragraph without Russian text is read-only through this filter instead.
         a.russian.setFilters(new InputFilter[]{(source,start,end,dest,dstart,dend)->{
@@ -68,7 +87,7 @@ final class BookController implements CoreHost.Listener {
             if(!readOnly||loading)return null;
             if(SystemClock.uptimeMillis()-readOnlyNotice>3000){
                 readOnlyNotice=SystemClock.uptimeMillis();
-                notice(navigating?"Подождите: открывается раздел":"Здесь нет русского абзаца. Добавьте его в полной вычитке.",false);
+                notice(navigating?"Подождите: открывается раздел":article?"В статье пока нет текста":"Здесь нет русского абзаца. Добавьте его в полной вычитке.",false);
             }
             return dest.subSequence(dstart,dend);
         }});
@@ -90,8 +109,36 @@ final class BookController implements CoreHost.Listener {
             recoverPending();
         });
     }
+    /** The last message shown to the user; tests read it, a toast cannot be read back. */
+    String lastNotice = "";
     @Override public void notice(String text, boolean warning) {
+        lastNotice=(lastNotice.length()>600?lastNotice.substring(lastNotice.length()-600):lastNotice)+" ¶ "+text;
         Toast.makeText(a,text,warning?Toast.LENGTH_LONG:Toast.LENGTH_SHORT).show();
+    }
+    @Override public void changed(){
+        handler.removeCallbacks(statusTask);handler.postDelayed(statusTask,200);
+    }
+    /** Notes in the WebView can change without touching the native paragraph. */
+    private void readStatus(){
+        if(!ready||busy||navigating){handler.postDelayed(statusTask,300);return;}
+        busy=true;
+        core.call("status",obj(),(value,error)->{
+            busy=false;
+            if(error==null&&value!=null){
+                state=active&&!toolsVisible&&current!=null&&!a.russian.getText().toString().equals(base) ? copyWith(value,"dirty",true) : value;
+                // Keep the native text, base and caret: pending typing still belongs
+                // to that exact version. Metadata alone is safe to refresh here.
+                scheduleDirty(state);
+                decorate();
+            }
+            Runnable nextJob=queued;queued=null;if(nextJob!=null)nextJob.run();
+        });
+    }
+    private String notesError(){JSONObject n=state.optJSONObject("notesStorage");return n==null?"":n.optString("error");}
+    private void scheduleDirty(JSONObject value){
+        if(active&&value.optBoolean("dirty")&&value.optBoolean("autosaveEnabled",true)&&(notesError().isEmpty()||value.optBoolean("textDirty"))){
+            if(autoSaveAt==0||toolsVisible)scheduleAutoSave(autoSaveDelay);
+        }else{autoSaveAt=0;handler.removeCallbacks(autoSaveTask);}
     }
 
     void apply(JSONObject value) {
@@ -99,6 +146,8 @@ final class BookController implements CoreHost.Listener {
         boolean wasActive=active;
         String previous=current!=null?current.optString("key"):null;
         state=value;active=value.optBoolean("active");current=value.optJSONObject("current");
+        article=active&&value.optBoolean("article");
+        a.articleMode(article);
         if(active)a.prefs.edit().putBoolean("bookAutoOpen",true).apply();
         if(active && current!=null){
             loading=true;
@@ -128,8 +177,7 @@ final class BookController implements CoreHost.Listener {
         }
         applyEditable();
         // Unsaved work (a review mark, a tool's edit) goes to the book after a pause.
-        if(active&&value.optBoolean("dirty")){if(autoSaveAt==0)scheduleAutoSave(autoSaveDelay);}
-        else{autoSaveAt=0;handler.removeCallbacks(autoSaveTask);}
+        scheduleDirty(value);
         a.renderPeek();
     }
     private void applyEditable(){
@@ -144,15 +192,20 @@ final class BookController implements CoreHost.Listener {
         decorate();handler.removeCallbacks(flushTask);handler.postDelayed(flushTask,180);
         scheduleAutoSave(autoSaveDelay);
     }
-    private void scheduleAutoSave(long delay){autoSaveAt=SystemClock.uptimeMillis()+delay;handler.removeCallbacks(autoSaveTask);handler.postDelayed(autoSaveTask,delay);}
+    private void scheduleAutoSave(long delay){
+        if(!state.optBoolean("autosaveEnabled",true))return;
+        autoSaveAt=SystemClock.uptimeMillis()+delay;handler.removeCallbacks(autoSaveTask);handler.postDelayed(autoSaveTask,delay);
+    }
     /** Saves the book by itself: after a pause in typing, on leaving the section or the app. */
     void autoSave(){
         handler.removeCallbacks(autoSaveTask);autoSaveAt=0;
         // Also from the full tools panel: leaving the app there must not keep work unsaved.
-        if(!ready||!active||faulted)return;
+        if(!ready||!active||faulted||!state.optBoolean("autosaveEnabled",true))return;
         if(busy||navigating){scheduleAutoSave(1500);return;}
         flush(()->{
-            if(!state.optBoolean("dirty")||busy||!active)return;
+            // On pause the WebView change notification may still be in flight.
+            // Let the core check dirty notes, even when Java's snapshot is older.
+            if(busy||!active)return;
             saving=true;busy=true;decorate();
             core.call("autosave",obj(),(value,error)->{
                 busy=false;saving=false;
@@ -162,10 +215,11 @@ final class BookController implements CoreHost.Listener {
                     // A merge with the other device may have moved or changed this paragraph.
                     // The field follows the book only if nothing was typed meanwhile.
                     JSONObject fresh=value.optJSONObject("current");
-                    if(fresh!=null&&current!=null&&a.russian.getText().toString().equals(base)){
+                    if(!toolsVisible&&fresh!=null&&current!=null&&a.russian.getText().toString().equals(base)){
                         if(!fresh.optString("text").equals(base))apply(value);
                         else current=fresh;
                     }
+                    if(article&&value.optBoolean("dirty")&&!value.optBoolean("clash"))scheduleAutoSave(RETRY_DELAY);
                 }
                 decorate();
                 Runnable nextJob=queued;queued=null;if(nextJob!=null)nextJob.run();
@@ -174,13 +228,14 @@ final class BookController implements CoreHost.Listener {
     }
     /** Back in the app: what was done on another device appears in the same field. */
     void resume(){
-        if(!ready||!active||faulted||toolsVisible||busy||navigating)return;
+        if(!ready||!active||faulted||busy||navigating)return;
         busy=true;
-        core.call("refresh",obj(),(value,error)->{
+        core.call("refresh",obj("tools",toolsVisible),(value,error)->{
             busy=false;
             if(error!=null)notice(error,true);
             // Typing during the check goes to its paragraph first; the core refuses it there
             // if the same paragraph was changed on the other device, so nothing is overwritten.
+            else if(toolsVisible){state=value;scheduleDirty(value);}
             else if(!a.russian.getText().toString().equals(base))flush(null);
             else apply(value);
             decorate();
@@ -195,6 +250,8 @@ final class BookController implements CoreHost.Listener {
     private void persistPending(boolean flush) {
         if(!active||current==null||loading)return;
         if(a.russian.getText().toString().equals(base))return;
+        // A remark is written into the article as it is typed; it has no paragraph to recover into.
+        if(current.optString("key").startsWith("r:"))return;
         android.content.SharedPreferences.Editor pref=a.prefs.edit().putString("nativePending",editArgs().toString());
         if(flush)pref.commit();else pref.apply();
     }
@@ -291,10 +348,17 @@ final class BookController implements CoreHost.Listener {
     void decorate() {
         nav.setVisibility(active&&!toolsVisible&&a.panel.equals("editor")?View.VISIBLE:View.GONE);
         a.sourceMode(active);
-        original.setVisibility(a.zone==0?View.VISIBLE:View.GONE);
+        original.setVisibility(!article&&a.zone==0?View.VISIBLE:View.GONE);
+        remarks.setVisibility(article?View.VISIBLE:View.GONE);
         a.icon(original,a.locked?R.drawable.ic_lock_closed:0);
         original.setBackground(a.surfaceOf(a.locked?MainActivity.SELECTED:MainActivity.HOLD));
         boolean editor=active&&a.panel.equals("editor")&&!toolsVisible;
+        progress.setVisibility(editor&&!article?View.VISIBLE:View.GONE);
+        JSONObject counts=state.optJSONObject("progress");
+        if(counts!=null){
+            progress.setMax(Math.max(1,counts.optInt("total")));progress.setProgress(counts.optInt("reviewed"));
+            progress.setContentDescription(progressText());
+        }
         String nextNote=editor&&current!=null?nextNote():null;
         a.noteButton.setVisibility(nextNote!=null?View.VISIBLE:View.GONE);
         if(nextNote!=null){
@@ -303,29 +367,30 @@ final class BookController implements CoreHost.Listener {
         }
         a.serviceText(editor&&current!=null&&current.optJSONArray("service")!=null?join(current.optJSONArray("service")):null);
         if(!editor)return;
-        if(current==null){a.caption.setText("В разделе пока нет абзацев · откройте полную вычитку");return;}
+        if(article)decorateRemarks();
+        if(current==null){a.caption.setText(article?"В статье пока нет текста":"В разделе пока нет абзацев · откройте полную вычитку");return;}
         if(current.has("note")){
             // A footnote: its paragraph stays the context; «К абзацу» returns to it.
             String info="Сноска "+current.optString("note")+" · к абзацу "+current.optInt("position")+" / "+state.optInt("total");
-            if(saving)info+=" · сохраняю…";
-            else if(state.optBoolean("dirty"))info+=" · не сохранено";
-            a.caption.setText(info);
+            saveCaption(info);
             a.title.setText("Сноска "+current.optString("note"));a.title.setTooltipText(null);
             a.page.setBackgroundColor(MainActivity.PAPER);
             review.setText("← К абзацу");review.setEnabled(!slow);
             a.russian.setHint("Текст сноски…");
             return;
         }
+        if(article){decorateArticle();return;}
         String info=current.optInt("position")+" / "+state.optInt("total");
         if(current.optInt("parts",1)>1)info+=" · часть "+current.optInt("part")+"/"+current.optInt("parts");
-        if(current.optBoolean("reviewed"))info+=" · ✓";
-        else if(!current.optBoolean("paired"))info+=" · нужна сверка";
-        if(current.optInt("questions")>0)info+=" · ? "+current.optInt("questions");
+        if(!current.optBoolean("paired"))info+=" · нужна сверка";
+        JSONObject fresh=state.optJSONObject("current");
+        if(fresh==null||!fresh.optString("key").equals(current.optString("key")))fresh=current;
+        if(fresh.optInt("annotations")>0)info+=" · ✎ "+fresh.optInt("annotations");
+        if(fresh.optInt("questions")>0)info+=" · ! "+fresh.optInt("questions");
+        if(counts!=null)info+=" · ✓ "+counts.optInt("reviewed")+"/"+counts.optInt("total");
         if(state.optBoolean("onlyPending"))info+=" · непроверенные";
         if(a.locked)info+=" · оригинал закреплён";
-        if(saving)info+=" · сохраняю…";
-        else if(state.optBoolean("dirty"))info+=" · не сохранено";
-        a.caption.setText(info);
+        saveCaption(info);
         String heading=current.optString("heading").replaceFirst("^#+\\s*","").trim();
         String title=heading.isEmpty()?state.optString("title",state.optString("label","Вычитка")):heading;
         a.title.setText(title);a.title.setTooltipText(title);
@@ -334,10 +399,58 @@ final class BookController implements CoreHost.Listener {
         review.setEnabled(!slow&&current.optBoolean("paired"));
         a.russian.setHint(current.optBoolean("editable")?"Русский перевод…":"Добавьте перевод в полной вычитке");
     }
+    /** The list button of an article: how many remarks, or how many answers wait for the author. */
+    private void decorateRemarks(){
+        JSONObject r=state.optJSONObject("remarks");
+        int total=r!=null?r.optInt("total"):0,answers=r!=null?r.optInt("answers"):0;
+        String all=answers>0?"Ответы: "+answers:total>0?"Все замечания "+total:"Все замечания";
+        remarks.setText(all);
+        remarks.setContentDescription(remarksText());
+        remarks.setEnabled(!slow);
+    }
+    /** One paragraph of an article, or a remark being written in the same field. */
+    private void decorateArticle(){
+        JSONObject r=state.optJSONObject("remarks"),remark=current.optJSONObject("remark");
+        int total=r!=null?r.optInt("total"):0,open=r!=null?r.optInt("open"):0,mine=current.optInt("remarks");
+        a.page.setBackgroundColor(remark==null&&mine>0?MainActivity.HOLD:MainActivity.PAPER);
+        if(remark!=null){
+            // Like a footnote: the paragraph stays the context; «К абзацу» returns to it.
+            saveCaption(remark.optString("about"));
+            a.title.setText(remark.optString("title"));a.title.setTooltipText(null);
+            review.setText("← К абзацу");review.setEnabled(!slow);
+            a.russian.setHint("reply".equals(remark.optString("mode"))?"Что не так, или ответ на вопрос…":"Текст замечания…");
+            return;
+        }
+        String info=current.optInt("position")+" / "+state.optInt("total");
+        if(total>0)info+=" · ✎ "+total+(open>0?" · ждут ответа "+open:"");
+        saveCaption(info);
+        String title=current.optString("heading",state.optString("title","Статья"));
+        a.title.setText(title);a.title.setTooltipText(title);
+        // With remarks already here the button opens them (and offers one more).
+        review.setText(mine>0?"✎ У абзаца: "+mine:"✎ Замечание");
+        review.setEnabled(!slow);
+        a.russian.setHint("Текст абзаца…");
+    }
+    String remarksText(){
+        JSONObject r=state.optJSONObject("remarks");
+        if(r==null||r.optInt("total")==0)return "Замечаний нет";
+        return "Замечаний "+r.optInt("total")+" · ждут ответа "+r.optInt("open")+(r.optInt("answers")>0?" · с ответом "+r.optInt("answers"):"");
+    }
+    private void saveCaption(String info){
+        if(!notesError().isEmpty())info="! Заметки не сохранены · меню";
+        else if(article&&state.optBoolean("clash"))info="! Не отправлено: это место изменили на компьютере";
+        else if(saving)info+=" · сохраняю…";
+        else if(article&&state.optBoolean("dirty")&&state.optBoolean("offline"))info+=" · нет связи";
+        else if(state.optBoolean("dirty"))info+=" · не сохранено";
+        a.caption.setText(info);
+        a.caption.setContentDescription(info+". "+progressText());
+        a.caption.setTooltipText(info+". "+progressText());
+    }
 
     void markReviewed() {
         if(current==null||navigating)return;
-        if(current.has("note")){run("select",obj("key",current.optString("parent")),false);return;}
+        if(current.has("note")||current.has("remark")){run("select",obj("key",current.optString("parent")),false);return;}
+        if(article){remarkTap();return;}
         boolean reviewed=current.optBoolean("reviewed");
         int parts=current.optInt("parts",1);
         // A link of several Russian paragraphs is confirmed by a second tap. A dialog
@@ -349,6 +462,14 @@ final class BookController implements CoreHost.Listener {
         }
         groupConfirm=0;handler.removeCallbacks(groupReset);
         run("review",obj("reviewed",!reviewed),false);
+    }
+    /** «✎ Замечание»: to the selected words, to the paragraph, or — if it already has some — their list. */
+    void remarkTap(){
+        if(!article||current==null||navigating||current.has("remark")||current.has("note"))return;
+        int from=a.russian.getSelectionStart(),to=a.russian.getSelectionEnd();
+        String selected=from>=0&&to>from?a.russian.getText().subSequence(from,to).toString():"";
+        if(selected.trim().isEmpty()&&current.optInt("remarks")>0){remarksPanel(current.optString("key"));return;}
+        run("articleRemark",obj("mode","new","selected",selected),false);
     }
     static String paragraphs(int n){
         int last=n%10,tens=n%100;
@@ -374,8 +495,10 @@ final class BookController implements CoreHost.Listener {
         return out.toString();
     }
     void applyTheme(){
-        for(Button b:new Button[]{previous,review,next}){b.setBackground(a.surfaceOf(MainActivity.PAPER));b.setTextColor(MainActivity.ACCENT);}
+        for(Button b:new Button[]{previous,review,next,remarks}){b.setBackground(a.surfaceOf(MainActivity.PAPER));b.setTextColor(MainActivity.ACCENT);}
         original.setTextColor(MainActivity.ACCENT);
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));
+        progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(MainActivity.LINE));
         if(list!=null)list.setBackgroundColor(MainActivity.PAPER);
         decorate();
     }
@@ -384,13 +507,29 @@ final class BookController implements CoreHost.Listener {
     void saveNow(){run("save",obj(),false);}
 
     void menu() {
-        LinearLayout content=panel("Вычитка");
-        if(active){
+        LinearLayout content=panel(article?"Статья":"Вычитка");
+        if(article){
             entry(content,state.optBoolean("dirty")?"Сохранить сейчас":"Сохранить сейчас · всё сохранено",this::saveNow);
+            entry(content,remarksText(),()->remarksPanel(null));
+            entry(content,"Общее замечание ко всей статье",()->run("articleRemark",obj("mode","gen"),false));
+            if(current!=null&&!current.has("remark")&&!current.has("note"))
+                entry(content,"Добавить сноску в месте курсора",()->run("articleFootnote",obj("caret",Math.max(0,a.ruStart)),false));
+            entry(content,"Абзацы статьи",this::paragraphs);
+            entry(content,"Обновить с компьютера",()->{a.showPanel("editor");resume();});
+            entry(content,"Другая статья…",this::articles);
+            entry(content,"Открыть другое…",this::openMenu);
+        }else if(active){
+            entry(content,state.optBoolean("dirty")||!notesError().isEmpty()?"Сохранить сейчас":"Сохранить сейчас · всё сохранено",this::saveNow);
+            JSONObject storage=state.optJSONObject("notesStorage");
+            if(storage!=null&&!notesError().isEmpty()){
+                if(storage.optInt("conflicts")>0)entry(content,"Разобрать конфликт заметок…",()->run("notesConflict",obj(),true));
+                notesStatus(content,storage);
+            }
+            entry(content,progressText()+" · к первой непроверенной",()->run("firstPending",obj(),false));
             entry(content,"Абзацы раздела",this::paragraphs);
             entry(content,state.optBoolean("onlyPending")?"Показать все абзацы":"Только непроверенные",()->run("pending",obj("enabled",!state.optBoolean("onlyPending")),false));
-            entry(content,"Вопрос к этой паре",()->run("question",obj(),true));
-            entry(content,"Все вопросы",()->run("questions",obj(),true));
+            entry(content,"Заметки этой пары",()->run("pairNotes",obj(),true));
+            entry(content,"Заметки и ответы…",this::notesMenu);
             entry(content,"Инструменты вычитки…",this::toolsMenu);
             entry(content,"Открыть другую книгу…",this::openMenu);
         }else{
@@ -402,12 +541,174 @@ final class BookController implements CoreHost.Listener {
         else if(a.prefs.contains("nativeSavedCopy"))entry(content,"Отложенный черновик · копировать",this::pendingCopy);
         if(faulted)entry(content,"Продолжить с версией из книги…",this::resumeCore);
     }
+    private void notesMenu(){
+        LinearLayout content=panel("Заметки и ответы");
+        entry(content,"Добавить заметку к паре",()->run("addNote",obj(),true));
+        entry(content,"Заметки этой пары",()->run("pairNotes",obj(),true));
+        entry(content,"Заметки раздела",()->run("sectionNotes",obj(),true));
+        entry(content,"Все заметки книги",()->run("questions",obj(),true));
+        JSONObject storage=state.optJSONObject("notesStorage");
+        if(storage!=null)notesStatus(content,storage);
+    }
+    private void notesStatus(LinearLayout content,JSONObject storage){
+        TextView status=a.label(storage.optString("status"),12,MainActivity.MUTED);
+        status.setPadding(a.dp(12),a.dp(8),a.dp(12),a.dp(8));content.addView(status);
+    }
+    String progressText(){
+        JSONObject p=state.optJSONObject("progress");if(p==null)return "Прогресс раздела";
+        return "Проверено "+p.optInt("reviewed")+" из "+p.optInt("total")+" · осталось "+p.optInt("pending")
+            +(p.optInt("questions")>0?" · требуют решения "+p.optInt("questions"):"");
+    }
     private void openMenu(){openEntries(panel("Открыть"));}
+    /** What to open, by kind of work. A new kind (notes) is one more group here. */
     private void openEntries(LinearLayout content){
+        group(content,"Перевод книг");
+        if(article)entry(content,"Вернуться к последней книге",()->run("reopen",obj(),false));
         entry(content,"Открыть папку перевода",()->run("openFolder",obj(),false));
         entry(content,"Открыть книгу с book.json",()->run("openBook",obj(),false));
         entry(content,"Открыть отдельный Markdown",()->run("openFile",obj(),false));
         entry(content,"Подключить GitHub",()->run("github",obj(),true));
+        group(content,"Вычитка статей");
+        entry(content,"Статьи на вычитку (GitHub)",this::articles);
+        entry(content,"Статья из файла на телефоне",()->run("articlePick",obj(),false));
+    }
+    private void group(LinearLayout content,String name){
+        TextView label=a.label(name,13,MainActivity.MUTED);
+        label.setPadding(a.dp(4),a.dp(12),a.dp(4),a.dp(6));content.addView(label);
+    }
+    private TextView note(LinearLayout content,String text){
+        TextView label=a.label(text,14,MainActivity.MUTED);
+        label.setPadding(a.dp(4),a.dp(8),a.dp(4),a.dp(8));content.addView(label);return label;
+    }
+
+    /** Articles of the connected repository; the first time — which repository. */
+    void articles(){
+        if(!ready){notice("Вычитка ещё загружается",false);return;}
+        LinearLayout content=panel("Статьи на вычитку");a.caption.setText("Читаю список…");
+        core.call("articleInfo",obj(),(info,error)->{
+            if(content.getParent()==null||list==null)return;
+            if(error!=null||info==null){note(content,error!=null?error:"Список не прочитан");return;}
+            String repo=info.optString("github");
+            if(repo.isEmpty()){a.caption.setText("Репозиторий не подключён");connectEntry(content,"");return;}
+            a.caption.setText(repo);
+            core.call("articleList",obj(),(value,listError)->{
+                if(content.getParent()==null||list==null)return;
+                if(listError!=null||value==null)note(content,"Список не прочитан: "+listError);
+                else articleEntries(content,value.optJSONArray("items"));
+                connectEntry(content,repo);
+            });
+        });
+    }
+    private void articleEntries(LinearLayout content,JSONArray items){
+        if(items==null||items.length()==0){note(content,"В репозитории пока нет статей (.md). Положите статью в папку «На вычитку» на компьютере.");return;}
+        for(int i=0;i<items.length();i++){
+            JSONObject item=items.optJSONObject(i);String path=item.optString("path");
+            entry(content,item.optString("name"),()->run("articleOpen",obj("path",path),false));
+        }
+    }
+    private void connectEntry(LinearLayout content,String repo){
+        entry(content,repo.isEmpty()?"Подключить репозиторий статей…":"Другой репозиторий…",()->connectDialog(repo));
+    }
+    /** Shown once: where the articles are. The token is typed here by its owner and kept on this phone only. */
+    private void connectDialog(String repo){
+        LinearLayout form=a.column();form.setPadding(a.dp(20),a.dp(8),a.dp(20),0);
+        android.widget.EditText name=new android.widget.EditText(a);name.setHint("владелец/название");name.setText(repo);name.setSingleLine(true);
+        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        android.widget.EditText token=new android.widget.EditText(a);token.setHint("Токен GitHub");token.setSingleLine(true);
+        token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        form.addView(name);form.addView(token);
+        new AlertDialog.Builder(a).setTitle("Репозиторий статей на вычитку")
+            .setMessage("Напишите репозиторий так: владелец/название. Токен впишите сами; если он тот же, что у книги, оставьте его поле пустым.")
+            .setView(form)
+            .setPositiveButton("Подключить",(d,w)->{
+                LinearLayout content=panel("Статьи на вычитку");a.caption.setText("Подключаю…");
+                core.call("articleConnect",obj("repo",name.getText().toString(),"token",token.getText().toString()),(value,error)->{
+                    if(content.getParent()==null||list==null){if(error!=null)notice(error,true);return;}
+                    if(error!=null||value==null){a.caption.setText("Не подключено");note(content,error!=null?error:"Не удалось подключить");connectEntry(content,name.getText().toString());return;}
+                    a.caption.setText(value.optString("github"));
+                    articleEntries(content,value.optJSONArray("items"));connectEntry(content,value.optString("github"));
+                });
+            }).setNegativeButton("Отмена",null).show();
+    }
+
+    /** Remarks as cards: the author's words, the answers, the state, and what can be done with it. */
+    void remarksPanel(String unit){
+        if(!article)return;
+        // What was just typed (a remark, a paragraph) reaches the article first: the list shows it.
+        flush(()->showRemarks(unit));
+    }
+    private void showRemarks(String unit){
+        JSONObject r=state.optJSONObject("remarks");JSONArray all=r!=null?r.optJSONArray("list"):null;
+        LinearLayout content=panel(unit==null?"Замечания":"Замечания к абзацу");
+        a.caption.setText(remarksText());
+        if(unit!=null)entry(content,"＋ Ещё замечание к этому абзацу",()->run("articleRemark",obj("mode","new"),false));
+        else{
+            entry(content,"＋ Общее замечание ко всей статье",()->run("articleRemark",obj("mode","gen"),false));
+            if(r!=null&&r.optInt("done")>1)entry(content,"✓ Принять все учтённые ("+r.optInt("done")+")",()->remarkAct(obj("act","acceptDone"),unit));
+        }
+        int shown=0;
+        for(int i=0;all!=null&&i<all.length();i++){
+            JSONObject item=all.optJSONObject(i);
+            if(unit!=null&&!unit.equals(item.optString("unit")))continue;
+            card(content,item,unit);shown++;
+        }
+        if(shown==0)note(content,unit==null?"Замечаний пока нет. Кнопка «✎ Замечание» под текстом — к абзацу; выделите слова — к словам.":"К этому абзацу замечаний больше нет.");
+    }
+    private void card(LinearLayout content,JSONObject item,String unit){
+        LinearLayout box=a.column();box.setBackground(a.surfaceOf(MainActivity.PAPER));box.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(8));
+        String status=item.optString("status"),gone=item.optString("gone"),phrase=item.optString("phrase"),anchor=item.optString("anchor");
+        String where="gen".equals(item.optString("kind"))?(gone.isEmpty()?"ко всей статье":"к удалённому абзацу"):item.optInt("position")>0?"абзац "+item.optInt("position"):"начало текста";
+        box.addView(line("№ "+item.optInt("n")+" · "+item.optString("state")+" · "+where,12,MainActivity.MUTED));
+        String about=!gone.isEmpty()?"«"+gone+"»":!phrase.isEmpty()?"к словам «"+phrase+"»":!anchor.isEmpty()?"«"+anchor+"»":"";
+        if(!about.isEmpty()){TextView t=line(about,13,MainActivity.MUTED);t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);box.addView(t);}
+        box.addView(line(item.optString("text"),15,MainActivity.INK));
+        JSONArray thread=item.optJSONArray("thread");
+        for(int i=0;thread!=null&&i<thread.length();i++){
+            JSONObject m=thread.optJSONObject(i);boolean mine="author".equals(m.optString("by"));
+            box.addView(line(m.optString("mark")+" "+(mine?"вы":"Claude")+": "+m.optString("text"),14,mine?MainActivity.MUTED:MainActivity.ACCENT));
+        }
+        LinearLayout actions=a.row();actions.setPadding(0,a.dp(6),0,0);
+        int n=item.optInt("n");String raw=item.optString("raw"),key=n+"\n"+raw;
+        Runnable accept=()->remarkAct(obj("act","accept","n",n,"raw",raw),unit);
+        Runnable reply=()->run("articleRemark",obj("mode","reply","n",n,"raw",raw),false);
+        // Removing one's own remark is confirmed by a second tap: a dialog would take the keyboard.
+        Runnable remove=()->{
+            if(removeKey.equals(key)&&removeConfirm>SystemClock.uptimeMillis()){removeKey="";remarkAct(obj("act","remove","n",n,"raw",raw),unit);}
+            else{removeKey=key;removeConfirm=SystemClock.uptimeMillis()+4000;notice("Нажмите «Убрать» ещё раз — замечание исчезнет из текста",false);}
+        };
+        if("done".equals(status)){action(actions,"✓ Принять",accept);action(actions,"↩ Не то",reply);}
+        else if("ask".equals(status)){action(actions,"Ответить",reply);action(actions,"Убрать",remove);}
+        else if("no".equals(status)){action(actions,"Согласен — снять",accept);action(actions,"↩ Настаиваю",reply);}
+        else{action(actions,"Изменить",()->run("articleRemark",obj("mode","edit","n",n,"raw",raw),false));action(actions,"Убрать",remove);}
+        String at=item.optString("unit");
+        if(unit==null&&!at.isEmpty())action(actions,"К абзацу",()->run("select",obj("key",at),false));
+        box.addView(actions);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=a.dp(8);
+        content.addView(box,params);
+    }
+    private TextView line(String text,int size,int color){
+        TextView t=a.label(text,size,color);t.setGravity(android.view.Gravity.START);t.setPadding(0,a.dp(2),0,a.dp(2));
+        // An article mixes Russian and Arabic: each line takes its own direction.
+        t.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_LTR);return t;
+    }
+    private void action(LinearLayout row,String label,Runnable run){
+        Button b=a.button(label,label,run);b.setMaxLines(1);b.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,a.dp(48),1);params.rightMargin=a.dp(6);
+        row.addView(b,params);
+    }
+    /** An action from the list (accept, remove): the list stays open and shows the result. */
+    private void remarkAct(JSONObject args,String unit){
+        if(!ready||busy||navigating)return;
+        int scroll=list!=null?list.getScrollY():0;
+        flush(()->{
+            busy=true;
+            core.call("articleRemarkAct",args,(value,error)->{
+                busy=false;
+                if(error!=null)notice(error,true);else apply(value);
+                if(a.panel.equals("list")&&article){showRemarks(unit);ScrollView shown=list;if(shown!=null)shown.post(()->shown.scrollTo(0,scroll));}
+                Runnable nextJob=queued;queued=null;if(nextJob!=null)nextJob.run();
+            });
+        });
     }
     private void toolsMenu(){
         LinearLayout content=panel("Инструменты");
@@ -428,6 +729,17 @@ final class BookController implements CoreHost.Listener {
     }
     void chapters() {
         if(!active){menu();return;}
+        if(article){
+            LinearLayout heads=panel("Разделы статьи");JSONArray titles=state.optJSONArray("chapters");
+            if(titles==null||titles.length()==0)note(heads,"В статье нет заголовков. Все абзацы — в «Меню → Абзацы статьи».");
+            for(int i=0;titles!=null&&i<titles.length();i++){
+                JSONObject head=titles.optJSONObject(i);String key=head.optString("label");
+                StringBuilder name=new StringBuilder();
+                for(int level=1;level<head.optInt("level",1);level++)name.append("   ");
+                entry(heads,name.append(head.optString("title")).toString(),()->run("select",obj("key",key),false));
+            }
+            return;
+        }
         LinearLayout content=panel("Разделы");
         JSONArray chapters=state.optJSONArray("chapters");
         if(chapters==null)return;
@@ -443,6 +755,9 @@ final class BookController implements CoreHost.Listener {
             JSONObject unit=units.optJSONObject(i);
             if(state.optBoolean("onlyPending")&&unit.optBoolean("reviewed"))continue;
             String label=(i+1)+". "+(unit.optBoolean("reviewed")?"✓ ":"")+unit.optString("heading")+" "+unit.optString("preview");
+            if(unit.optInt("remarks")>0)label+=" · ✎ "+unit.optInt("remarks")+(unit.optInt("answers")>0?" · с ответом "+unit.optInt("answers"):"");
+            if(unit.optInt("annotations")>0)label+=" · ✎ "+unit.optInt("annotations");
+            if(unit.optInt("questions")>0)label+=" · требуют решения "+unit.optInt("questions");
             entry(content,label,()->run("select",obj("key",unit.optString("key")),false));
         }
     }
@@ -497,19 +812,24 @@ final class BookController implements CoreHost.Listener {
         try {
             JSONObject pending=new JSONObject(a.prefs.getString("nativePending","{}"));
             if(!pending.optString("workspace").equals(state.optString("workspace"))){fail("Есть черновик другой книги — скопируйте или отложите его через меню");return;}
+            // Restoring a chapter may now also read shared notes through SAF. Keep
+            // status/refresh/autosave and user navigation out of this transaction.
+            busy=true;
             core.call("chapter",obj("label",pending.optString("label")),(chapter,error)->{
-                if(error!=null){notice(error,true);return;}
+                if(error!=null){busy=false;notice(error,true);drainRecovery();return;}
                 core.call("select",obj("key",pending.optString("key")),(value,selectError)->{
-                    if(selectError!=null){notice(selectError,true);return;}
+                    busy=false;
+                    if(selectError!=null){notice(selectError,true);drainRecovery();return;}
                     apply(value);
-                    if(base.equals(pending.optString("text"))){if(value.optBoolean("backupSaved",true))a.prefs.edit().remove("nativePending").apply();return;}
-                    if(!base.equals(pending.optString("before"))){fail("Черновик телефона отличается от книги. Скопируйте его через меню и сравните в истории.");return;}
+                    if(base.equals(pending.optString("text"))){if(value.optBoolean("backupSaved",true))a.prefs.edit().remove("nativePending").apply();drainRecovery();return;}
+                    if(!base.equals(pending.optString("before"))){fail("Черновик телефона отличается от книги. Скопируйте его через меню и сравните в истории.");queued=null;return;}
                     a.russian.setText(pending.optString("text"));a.russian.setSelection(Math.min(a.russian.length(),pending.optInt("caret")));
                     flush(null);notice("Восстановлена последняя правка телефона",false);
                 });
             });
         }catch(Exception e){notice("Черновик телефона сохранён, но не восстановлен автоматически",true);}
     }
+    private void drainRecovery(){Runnable nextJob=queued;queued=null;if(nextJob!=null)nextJob.run();}
     void pause(){persistPending(true);autoSave();}
     void destroy(){handler.removeCallbacksAndMessages(null);core.destroy();}
     private JSONObject copyWith(JSONObject source,String key,Object value){try{return new JSONObject(source.toString()).put(key,value);}catch(Exception e){return source;}}

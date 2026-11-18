@@ -35,7 +35,9 @@ public class EditorSmoke extends Instrumentation {
         if("books".equals(suite)){new BookSmoke(this).run();return;}
         if("flow".equals(suite)){new FlowSmoke(this).run();return;}
         if("upgrade".equals(suite)){new UpgradeSmoke(this).run(phase);return;}
+        if("notes".equals(suite)){new NotesSmoke(this).run();return;}
         if("sync".equals(suite)){new SyncSmoke(this).run();return;}
+        if("article".equals(suite)){new ArticleSmoke(this).run();return;}
         Bundle result = new Bundle();
         try {
             getTargetContext().getSharedPreferences("editor-v1", 0).edit().clear().commit();

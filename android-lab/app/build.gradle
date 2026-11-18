@@ -8,8 +8,8 @@ android {
         applicationId 'ru.vychitka.lab'
         minSdk 26
         targetSdk 36
-        versionCode 5
-        versionName '0.5'
+        versionCode 7
+        versionName '0.7'
         testInstrumentationRunner 'ru.vychitka.lab.EditorSmoke'
     }
     compileOptions {
@@ -18,6 +18,7 @@ android {
     }
     lint { abortOnError true }
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/coreAssets')
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/bazaAssets')
 }
 
 // Bundle the maintained desktop engine, never a manually maintained second copy.
@@ -25,6 +26,7 @@ tasks.register('bundleProofreadingCore') {
     inputs.file('../../vychitka.html')
     inputs.file('src/main/assets/android-files.js')
     inputs.file('src/main/assets/android-core.js')
+    inputs.file('src/main/assets/android-article.js')
     inputs.file('src/main/assets/android-core.css')
     outputs.dir(layout.buildDirectory.dir('generated/coreAssets'))
     doLast {
@@ -33,10 +35,28 @@ tasks.register('bundleProofreadingCore') {
         html = html.replace('(async function init(){', 'window.androidInit = (async function init(){')
         html = html.replace('<head>', '<head>\n<script src="android-files.js"></script>')
         html = html.replace('</head>', '<link rel="stylesheet" href="android-core.css"></head>')
-        html = html.replace('</body>', '<script src="android-core.js"></script></body>')
+        // The remark format and the article mode load before the paragraph adapter: the article
+        // mode must already stand in front of its commands when the adapter reports «ready».
+        html = html.replace('</body>', '<script src="baza-remarks.js"></script><script src="android-article.js"></script><script src="android-core.js"></script></body>')
         def out = layout.buildDirectory.file('generated/coreAssets/core.html').get().asFile
         out.parentFile.mkdirs()
         out.setText(html, 'UTF-8')
     }
 }
-tasks.named('preBuild').configure { dependsOn('bundleProofreadingCore') }
+
+// The format of remarks in an article is the one of «База» (~/projects/work/notoducal): its
+// remarks.ts, blocks.ts and footnotes.ts are bundled into one script for the WebView at build
+// time, never copied or rewritten here. Another place: -PbazaDir=/path/to/notoducal
+def bazaDir = file(project.findProperty('bazaDir') ?: '../../../../work/notoducal')
+tasks.register('bundleBazaRemarks', Exec) {
+    def out = layout.buildDirectory.file('generated/bazaAssets/baza-remarks.js')
+    inputs.files(['remarks.ts', 'blocks.ts', 'footnotes.ts'].collect { new File(bazaDir, 'src/lib/kb/' + it) })
+    inputs.file('../tools/bundle-baza.mjs')
+    outputs.file(out)
+    doFirst {
+        if (!new File(bazaDir, 'src/lib/kb/remarks.ts').exists())
+            throw new GradleException('Формат замечаний берётся из проекта «Базы»: нет ' + bazaDir + '/src/lib/kb/remarks.ts (другая папка: -PbazaDir=…)')
+    }
+    commandLine 'node', file('../tools/bundle-baza.mjs').absolutePath, bazaDir.absolutePath, out.get().asFile.absolutePath
+}
+tasks.named('preBuild').configure { dependsOn('bundleProofreadingCore', 'bundleBazaRemarks') }

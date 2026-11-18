@@ -27,7 +27,7 @@ import java.util.concurrent.Executors;
 /** Trusted bundled core. No downloaded page is allowed to access either native bridge. */
 final class CoreHost {
     interface Callback { void receive(JSONObject value, String error); }
-    interface Listener { void ready(); void notice(String text, boolean warning); }
+    interface Listener { void ready(); void notice(String text, boolean warning); void changed(); }
     static final int PICK = 4102;
     static final String HOST = "appassets.androidplatform.net";
     final WebView view;
@@ -39,7 +39,7 @@ final class CoreHost {
     private int sequence, pickerId = -1;
     private boolean pickerDirectory, destroyed;
     private static final Set<String> ASSETS = new java.util.HashSet<>(java.util.Arrays.asList("core.html", "android-files.js", "android-core.js",
-        "android-core.css", "NotoNaskhArabic-Regular.ttf", "Amiri-Regular.ttf"));
+        "baza-remarks.js", "android-article.js", "android-core.css", "NotoNaskhArabic-Regular.ttf", "Amiri-Regular.ttf"));
 
     @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
     CoreHost(Activity activity, Listener listener) {
@@ -124,6 +124,7 @@ final class CoreHost {
 
     final class CoreBridge {
         @JavascriptInterface public void ready() { activity.runOnUiThread(listener::ready); }
+        @JavascriptInterface public void changed() { activity.runOnUiThread(()->{if(!destroyed)listener.changed();}); }
         @JavascriptInterface public void notice(String text, boolean warning) { activity.runOnUiThread(()->listener.notice(text,warning)); }
         @JavascriptInterface public void result(int id, String json) {
             activity.runOnUiThread(()->{
