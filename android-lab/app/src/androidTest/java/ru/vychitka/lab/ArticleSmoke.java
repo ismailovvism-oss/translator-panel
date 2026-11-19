@@ -62,6 +62,37 @@ final class ArticleSmoke {
         h.settle();
     }
 
+    boolean keyboard(){
+        boolean[] v={false};
+        t.runOnMainSync(()->v[0]=t.a.root.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime()));
+        return v[0];
+    }
+    void noKeyboard(String stage)throws Exception{t.check(waitFor(()->!keyboard(),6000),"No keyboard while reading: "+stage);}
+    android.widget.TextView block(String key){return t.a.books.reader.blocks.get(key);}
+    String shown(String key){String[] v={null};t.runOnMainSync(()->v[0]=block(key)!=null?block(key).getText().toString():null);return v[0];}
+    int screenY(String key){int[] at=new int[2];t.runOnMainSync(()->block(key).getLocationOnScreen(at));return at[1];}
+    /** A line of text (not a button) of the reader that contains these words. */
+    android.widget.TextView words(View view,String text){
+        if(view instanceof android.widget.TextView&&!(view instanceof Button)&&((android.widget.TextView)view).getText().toString().contains(text))return (android.widget.TextView)view;
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){
+            android.widget.TextView found=words(((ViewGroup)view).getChildAt(i),text);if(found!=null)return found;
+        }
+        return null;
+    }
+    boolean reads(String text){boolean[] v={false};t.runOnMainSync(()->v[0]=words(t.a.books.reader.column,text)!=null);return v[0];}
+    void pressInReader(String text)throws Exception{
+        boolean[] done={false};
+        t.main(()->{Button b=find(t.a.books.reader.column,text);if(b!=null){b.performClick();done[0]=true;}});
+        t.check(done[0],"Reader button present: "+text);
+        h.settle();
+    }
+    void pick(String key)throws Exception{
+        t.main(()->t.a.books.reader.show(key,true));SystemClock.sleep(300);
+        t.tap(block(key));
+        t.check(waitFor(()->key.equals(t.a.books.current.optString("key")),5000),"Tap picks the paragraph "+key+": "+t.a.books.current.optString("key"));
+        h.settle();
+    }
+
     void run(){
         Bundle result=new Bundle();
         try{
@@ -97,115 +128,146 @@ final class ArticleSmoke {
             t.main(()->t.a.books.articles());
             t.check(waitFor(()->{boolean[] v={false};t.runOnMainSync(()->v[0]=t.a.books.list!=null&&find(t.a.books.list,"Статья")!=null);return v[0];},8000),"Article list shown natively");
             t.screenshot("article-02-list");
-            press("Статья");t.waitKeyboard();h.settle();
-            t.check(t.a.books.article&&t.a.books.active,"Article is open");
-            t.check(f.text().equals("# Проба вычитки"),"Opens on the first block: "+f.text());
+            press("Статья");
+
+            // An article opens for reading: the whole text, no keyboard.
+            t.check(t.a.books.article&&t.a.books.active&&t.a.books.reading,"Article opens for reading");
+            t.check(waitFor(()->{int[] n={0};t.runOnMainSync(()->n[0]=t.a.books.reader.blocks.size());return n[0]==10;},8000),"The whole article is on one scrolling page");
+            noKeyboard("article opened");
             t.main(()->{
-                t.check(t.a.books.remarks.getVisibility()==View.VISIBLE&&t.a.books.original.getVisibility()==View.GONE,"Remarks list takes the place of the original");
-                t.check(t.a.books.review.getText().toString().equals("✎ Замечание"),"Middle button leaves a remark: "+t.a.books.review.getText());
+                t.check(t.a.books.reader.scroll.getVisibility()==View.VISIBLE&&t.a.workspace.getVisibility()==View.INVISIBLE,"Reader takes the page, the field is away");
+                t.check(t.a.books.previous.getVisibility()==View.GONE&&t.a.books.next.getVisibility()==View.GONE,"No paging arrows while reading");
+                t.check(t.a.books.edit.getVisibility()==View.VISIBLE&&t.a.books.remarks.getVisibility()==View.VISIBLE&&t.a.books.read.getVisibility()==View.GONE,"Reading buttons: remark, edit, all remarks");
+                t.check(t.a.books.review.getText().toString().equals("✎ Замечание")&&t.a.books.original.getVisibility()==View.GONE,"Middle button leaves a remark: "+t.a.books.review.getText());
                 t.check(t.a.footer.getVisibility()==View.GONE&&t.a.books.progress.getVisibility()==View.GONE,"No bottom row and no review progress in an article");
                 t.check(t.a.caption.getText().toString().startsWith("1 / 10"),"Position in the header: "+t.a.caption.getText());
-                t.check(t.a.arabicScroll.getVisibility()==View.INVISIBLE&&t.a.russian.getAlpha()==1f,"No original layer over an article");
             });
-            t.screenshot("article-03-open");
+            t.check(shown("u:0").equals("Проба вычитки")&&shown("u:2").equals(AR)&&shown("u:4").equals("•  пункт один"),"Markdown marks become looks, words stay: "+shown("u:0")+" | "+shown("u:4"));
+            t.check(shown("u:7").equals("Выноска\nТекст выноски.")&&shown("u:8").equals("Абзац со сноской.1 И ещё слова."),"Callout and footnote mark rendered: "+shown("u:7")+" | "+shown("u:8"));
+            t.check(reads("Сноски")&&reads("1  Текст сноски."),"Footnotes close the article");
+            t.screenshot("article-03-reading");
 
-            // Arrows: the same field, the keyboard stays.
-            f.smooth("next paragraph of an article",()->t.tap(t.a.books.next));
-            t.check(f.text().equals("Первый абзац о доводе.\nВторая строка абзаца."),"Second block: "+f.text());
-            t.check(title().equals("Проба вычитки"),"Section title in the header: "+title());
-            f.smooth("on to the Arabic paragraph",()->t.tap(t.a.books.next));
-            t.check(f.text().equals(AR),"Arabic paragraph exact in the field");
-
-            // Editing an Arabic paragraph: exact characters reach the article.
-            t.main(()->t.a.russian.setSelection(t.a.russian.length()));
-            f.smooth("typing in an Arabic paragraph",()->f.type(" — وَالْحَمْدُ لِلَّهِ"));
-            t.check(f.text().equals(AR2)&&doc().contains("\n\n"+AR2+"\n\n## Раздел"),"Arabic edit exact in the article: "+doc());
-
-            // A remark to the paragraph: written in the same field, «К абзацу» returns.
-            f.smooth("remark written in the same field",()->{
-                t.tap(t.a.books.review);h.settle();
-                t.check(f.text().isEmpty()&&title().equals("Замечание · абзац 3"),"Field cleared for the remark: "+title());
-                t.check(label(t.a.books.review).equals("← К абзацу"),"Middle button returns to the paragraph");
-                f.type("Проверь огласовки");h.settle();
-                t.tap(t.a.books.review);
+            // A tap picks the paragraph; «✎ Замечание» opens a strip over the keyboard, the text above stays put.
+            pick("u:2");
+            t.main(()->t.check(t.a.books.reader.selected.equals("u:2")&&t.a.title.getText().toString().equals("Проба вычитки"),"Picked paragraph is marked"));
+            noKeyboard("a tap only picks");
+            int above=screenY("u:1");
+            t.tap(t.a.books.review);h.settle();t.waitKeyboard();
+            t.main(()->{
+                t.check(t.a.title.getText().toString().equals("Замечание · абзац 3")&&t.a.russian.getText().length()==0,"Remark field opened: "+t.a.title.getText());
+                t.check(t.a.books.review.getText().toString().equals("✓ Готово")&&t.a.books.edit.getVisibility()==View.GONE,"«Готово» closes the remark");
+                t.check(t.a.workspace.getVisibility()==View.VISIBLE&&t.a.workspace.getHeight()==t.a.dp(112)&&t.a.russian.hasFocus(),"The field is a strip above the keyboard: "+t.a.workspace.getHeight());
+                t.check(t.a.books.reader.scroll.getVisibility()==View.VISIBLE,"The article stays on screen while a remark is written");
             });
-            t.check(f.text().equals(AR2),"Back on the paragraph with its text: "+f.text());
-            t.check(doc().contains(AR2+"\n\n{>>Проверь огласовки<<}\n\n## Раздел"),"Remark follows its paragraph in the text: "+doc());
-            t.check(label(t.a.books.review).equals("✎ У абзаца: 1")&&label(t.a.books.remarks).equals("Все замечания 1")&&caption().contains("✎ 1 · ждут ответа 1"),"Counts on the buttons and in the header: "+caption());
-            t.screenshot("article-04-paragraph-with-remark");
+            t.check(screenY("u:1")==above,"The text does not move when the keyboard comes: "+above+" -> "+screenY("u:1"));
+            f.type("Проверь огласовки");h.settle();
+            t.screenshot("article-04-remark-strip");
+            t.tap(t.a.books.review);h.settle();
+            noKeyboard("remark done");
+            t.check(screenY("u:1")==above,"The text does not move when the keyboard goes: "+above+" -> "+screenY("u:1"));
+            t.check(doc().contains(AR+"\n\n{>>Проверь огласовки<<}\n\n## Раздел"),"Remark follows its paragraph in the text: "+doc());
+            t.check(waitFor(()->reads("Проверь огласовки"),6000),"The remark stands as a card under its paragraph");
+            t.check(caption().contains("✎ 1 · ждут ответа 1")&&label(t.a.books.remarks).equals("Все замечания 1"),"Counts in the header and on the list button: "+caption());
 
-            // A remark to selected words.
-            f.smooth("back one paragraph",()->t.tap(t.a.books.previous));
-            String first=f.text();int word=first.indexOf("доводе");
-            t.main(()->t.a.russian.setSelection(word,word+"доводе".length()));
-            f.smooth("remark to selected words",()->{
-                t.tap(t.a.books.review);h.settle();
-                t.check(caption().startsWith("к словам «доводе»"),"Header names the words: "+caption());
-                f.type("Какой довод?");h.settle();
-            });
-            t.screenshot("article-05-remark-to-words");
-            f.smooth("return from the remark",()->t.tap(t.a.books.review));
-            t.check(f.text().equals(first)&&doc().contains("Вторая строка абзаца.\n\n{>>[к словам: доводе] Какой довод?<<}\n\n"+AR2),"Remark to words in the «База» format: "+doc());
+            // Words selected by a long press: the remark is to them.
+            pick("u:1");
+            String first=shown("u:1");int word=first.indexOf("доводе");
+            t.main(()->android.text.Selection.setSelection((android.text.Spannable)block("u:1").getText(),word,word+"доводе".length()));
+            t.tap(t.a.books.review);h.settle();t.waitKeyboard();
+            t.check(caption().startsWith("к словам «доводе»"),"Header names the words: "+caption());
+            f.type("Какой довод?");h.settle();
+            t.tap(t.a.books.review);h.settle();noKeyboard("remark to words done");
+            t.check(doc().contains("Вторая строка абзаца.\n\n{>>[к словам: доводе] Какой довод?<<}\n\n"+AR),"Remark to words in the «База» format: "+doc());
 
             // A general remark to the whole article, from the menu.
             t.main(()->t.a.books.menu());
-            t.screenshot("article-06-menu");
+            t.screenshot("article-05-menu");
             press("Общее замечание ко всей статье");t.waitKeyboard();
-            t.check(title().equals("Общее замечание")&&f.text().isEmpty(),"General remark opens in the field: "+title());
-            f.smooth("general remark",()->{f.type("Нет вывода в конце");h.settle();t.tap(t.a.books.review);});
+            t.check(title().equals("Общее замечание")&&f.text().isEmpty(),"General remark opens in the strip: "+title());
+            f.type("Нет вывода в конце");h.settle();
+            t.tap(t.a.books.review);h.settle();noKeyboard("general remark done");
             t.check(doc().endsWith("[^1]: Текст сноски.\n\n%%замечания\n1. Нет вывода в конце\n%%\n"),"General block at the end: "+doc());
             t.check(remarks().optInt("total")==3&&remarks().optInt("open")==3,"Three remarks, all wait for an answer: "+remarks());
-            // A remark still being typed is in the list as soon as the list opens.
-            t.tap(t.a.books.review);h.settle();
-            t.check(t.a.panel.equals("list"),"A paragraph with remarks shows them first");
-            press("＋ Ещё замечание к этому абзацу");t.waitKeyboard();
-            t.check(f.text().isEmpty()&&title().startsWith("Замечание"),"One more remark to the same paragraph: "+title());
-            f.type("Набрано и сразу в список");
-            t.tap(t.a.books.remarks);h.settle();
-            t.check(t.a.panel.equals("list")&&remarks().optInt("total")==4,"Typed remark reaches the list: "+remarks());
-            t.main(()->t.a.showPanel("editor"));t.waitKeyboard();
-            t.check(f.text().equals("Набрано и сразу в список")&&title().startsWith("Замечание"),"Back in the same remark: "+f.text());
-            // Emptying a new remark takes it out of the text again.
-            t.main(()->t.a.russian.setText(""));h.settle();
-            t.tap(t.a.books.review);h.settle();
-            t.check(remarks().optInt("total")==3&&!doc().contains("Набрано и сразу"),"Emptied remark left no trace: "+doc());
+            t.check(waitFor(()->reads("Общие замечания")&&reads("Нет вывода в конце"),6000),"General remarks close the article");
 
-            // Leaving the app saves; the computer answers; the answers appear on return.
+            // Leaving the app saves; the computer answers; the answers stand under their paragraphs.
             leave();
             t.check(waitFor(()->file().equals(doc()),8000),"Article saved on leaving the app");
             back();h.settle();
             computer("{>>[к словам: доводе] Какой довод?<<}","{>>[к словам: доводе] Какой довод?\n✓ Уточнил довод<<}","pc-1");
             computer("{>>Проверь огласовки<<}","{>>Проверь огласовки\n✓ Проверил<<}","pc-2");
-            leave();
-            f.smooth("answers pulled on return",()->{back();waitFor(()->remarks().optInt("answers")==2,8000);});
-            t.check(remarks().optInt("answers")==2&&remarks().optInt("open")==1,"Two answers, one still waits: "+remarks());
+            leave();back();
+            t.check(waitFor(()->remarks().optInt("answers")==2,8000),"Two answers pulled on return: "+remarks());
+            t.check(waitFor(()->reads("✓ Claude: Уточнил довод")&&reads("✓ Claude: Проверил"),6000),"Answers are shown in the text, under their paragraphs");
             t.check(label(t.a.books.remarks).equals("Ответы: 2"),"List button shows the answers: "+label(t.a.books.remarks));
+            noKeyboard("answers pulled");
+            t.screenshot("article-06-answers");
 
-            // The list: «Принять» removes the remark, «Не то» reopens it with a note.
-            t.tap(t.a.books.remarks);
-            t.check(t.a.panel.equals("list"),"Remark list opened by its button");
-            t.screenshot("article-07-remarks");
-            press("✓ Принять");
-            t.check(t.a.panel.equals("list")&&!doc().contains("Какой довод?"),"Accepted remark left the text, the list stays: "+doc());
-            t.check(doc().contains("Вторая строка абзаца.\n\n"+AR2),"Paragraphs keep one blank line after removal");
-            press("↩ Не то");t.waitKeyboard();
-            t.check(t.a.panel.equals("editor")&&f.text().isEmpty()&&title().startsWith("Ответ на замечание"),"«Не то» is written in the same field: "+title());
-            f.smooth("«не то» typed and returned",()->{f.type("Не то: проверь ещё раз");h.settle();t.tap(t.a.books.review);});
+            // «Принять» and «Не то» right under the paragraph.
+            pressInReader("✓ Принять");
+            t.check(!doc().contains("Какой довод?")&&doc().contains("Вторая строка абзаца.\n\n"+AR),"Accepted remark left the text, paragraphs keep one blank line: "+doc());
+            t.check(waitFor(()->!reads("Какой довод?"),6000),"…and left the page");
+            pressInReader("↩ Не то");t.waitKeyboard();
+            t.check(f.text().isEmpty()&&title().startsWith("Ответ на замечание"),"«Не то» is written in the strip: "+title());
+            f.type("Не то: проверь ещё раз");h.settle();
+            t.tap(t.a.books.review);h.settle();noKeyboard("«не то» done");
             t.check(doc().contains("{>>Проверь огласовки\n✓ Проверил\n↩ Не то: проверь ещё раз<<}"),"Author's note joins the thread: "+doc());
             JSONArray list=remarks().getJSONArray("list");
             t.check(list.length()==2&&list.getJSONObject(1).getString("status").equals("open"),"The remark is open again: "+list);
 
-            // Sections are the article's headings; a footnote opens in the same field.
+            // The list of all remarks takes the whole screen in reading; a section jumps to its heading.
+            t.tap(t.a.books.remarks);
+            t.check(t.a.panel.equals("list"),"Remark list opened by its button");
+            t.screenshot("article-07-remarks");
+            t.main(()->t.a.showPanel("editor"));SystemClock.sleep(400);
+            noKeyboard("back from the list");
             t.main(()->t.a.books.chapters());
             press("Раздел со списком");
-            t.check(f.text().equals("## Раздел со списком"),"Section jump: "+f.text());
-            h.apply(h.call("select",BookController.obj("key","u:8")));h.settle();
-            t.check(f.text().equals("Абзац со сноской.[^1] И ещё слова."),"Paragraph with a footnote: "+f.text());
-            t.main(()->t.check(t.a.noteButton.getVisibility()==View.VISIBLE,"Footnote button offered"));
-            f.smooth("footnote in the same field",()->{t.tap(t.a.noteButton);h.settle();
-                t.check(f.text().equals("Текст сноски."),"Footnote text: "+f.text());
-                t.main(()->t.a.russian.setSelection(t.a.russian.length()));f.type(" Уточнено.");h.settle();t.tap(t.a.books.review);});
-            t.check(doc().contains("[^1]: Текст сноски. Уточнено.\n"),"Footnote edited in place: "+doc());
+            t.check(waitFor(()->"u:3".equals(t.a.books.current.optString("key")),5000),"Section picked");
+            t.check(waitFor(()->{int[] v={0,0};t.runOnMainSync(()->{v[0]=block("u:3").getTop();v[1]=t.a.books.reader.scroll.getScrollY();});return Math.abs(v[0]-v[1])<t.a.dp(40)||v[1]==0;},5000),"The reader brings the section to the top");
+
+            // «Править»: the picked paragraph in the field with the keyboard, as in translation.
+            pick("u:1");
+            t.tap(t.a.books.edit);t.waitKeyboard();h.settle();
+            t.main(()->{
+                t.check(!t.a.books.reading&&t.a.russian.getText().toString().equals("Первый абзац о доводе.\nВторая строка абзаца."),"The paragraph is in the field: "+t.a.russian.getText());
+                t.check(t.a.books.reader.scroll.getVisibility()==View.GONE&&t.a.workspace.getHeight()==t.a.body.getHeight(),"The field takes the whole page again");
+                t.check(t.a.books.previous.getVisibility()==View.VISIBLE&&t.a.books.read.getVisibility()==View.VISIBLE&&t.a.books.remarks.getVisibility()==View.GONE&&t.a.books.edit.getVisibility()==View.GONE,"Field buttons: arrows, remark, «К чтению»");
+            });
+            f.smooth("next paragraph in the field",()->t.tap(t.a.books.next));
+            t.check(f.text().equals(AR),"Arabic paragraph exact in the field");
+            t.main(()->t.a.russian.setSelection(t.a.russian.length()));
+            f.smooth("typing in an Arabic paragraph",()->f.type(" — وَالْحَمْدُ لِلَّهِ"));
+            t.check(f.text().equals(AR2)&&doc().contains("\n\n"+AR2+"\n\n{>>Проверь огласовки"),"Arabic edit exact, its remark still follows it: "+doc());
+            t.check(label(t.a.books.review).equals("✎ У абзаца: 1"),"A paragraph with remarks shows them first in the field");
+            t.tap(t.a.books.review);h.settle();
+            t.check(t.a.panel.equals("list"),"Remarks of the paragraph listed");
+            press("＋ Ещё замечание к этому абзацу");t.waitKeyboard();
+            f.smooth("one more remark written in the same field",()->{f.type("Ещё одно");h.settle();t.tap(t.a.books.review);});
+            t.check(f.text().equals(AR2)&&doc().contains("{>>Ещё одно<<}"),"Remark from the field reaches the text: "+doc());
+            // A remark still being typed is in the list as soon as the list opens; emptied — it is gone.
+            t.main(()->t.a.books.run("articleRemark",BookController.obj("mode","new"),false));h.settle();
+            f.type("Набрано и сразу в список");
+            t.main(()->t.a.books.remarksPanel(null));h.settle();
+            t.check(t.a.panel.equals("list")&&remarks().optInt("total")==4,"Typed remark reaches the list: "+remarks());
+            t.main(()->t.a.showPanel("editor"));t.waitKeyboard();
+            t.main(()->t.a.russian.setText(""));h.settle();
+            t.tap(t.a.books.review);h.settle();
+            t.check(remarks().optInt("total")==3&&!doc().contains("Набрано и сразу"),"Emptied remark left no trace: "+doc());
+
+            // «К чтению»: the keyboard goes, the page shows what was done in the field.
+            t.tap(t.a.books.read);h.settle();
+            noKeyboard("back to reading");
+            t.check(t.a.books.reading&&waitFor(()->AR2.equals(shown("u:2"))&&reads("Ещё одно"),6000),"Reading shows the edit and the new remark: "+shown("u:2"));
+            t.screenshot("article-08-reading-again");
+
+            // A footnote is edited in the field; from there back to reading.
+            t.main(()->words(t.a.books.reader.column,"1  Текст сноски.").performClick());h.settle();t.waitKeyboard();
+            t.check(!t.a.books.reading&&f.text().equals("Текст сноски."),"Footnote opens in the field: "+f.text());
+            t.main(()->t.a.russian.setSelection(t.a.russian.length()));
+            f.smooth("footnote in the field",()->{f.type(" Уточнено.");h.settle();});
+            t.tap(t.a.books.read);h.settle();noKeyboard("from a footnote to reading");
+            t.check(doc().contains("[^1]: Текст сноски. Уточнено.\n")&&waitFor(()->reads("1  Текст сноски. Уточнено."),6000),"Footnote edited in place: "+doc());
 
             // Saved; the file is what the phone shows; front matter and Arabic are intact.
             t.main(()->t.a.books.saveNow());
@@ -214,12 +276,11 @@ final class ArticleSmoke {
             t.check(saved.startsWith("---\ntags: [статья]\ntitle: Проба\n---\n# Проба вычитки\n\nПервый абзац о доводе."),"Front matter and order kept");
             t.check(new String(saved.getBytes(StandardCharsets.UTF_8),StandardCharsets.UTF_8).contains(AR2),"Arabic exact after the whole session");
             try(FileOutputStream out=new FileOutputStream(new File(t.getTargetContext().getExternalFilesDir(null),"article-github.md"))){out.write(saved.getBytes(StandardCharsets.UTF_8));}
-            t.screenshot("article-08-end");
+            t.screenshot("article-09-end");
 
-            // Back to translation: any book entry closes the article.
             h.js("testArticles.restore()");
             fileArticle();
-            result.putString("stream","\nPASS article smoke: "+t.assertions+" checks; remarks in the same field, keyboard sampled every frame\n");
+            result.putString("stream","\nPASS article smoke: "+t.assertions+" checks; whole-article reading without a keyboard, remarks in a strip, field editing with the keyboard sampled every frame\n");
             t.finish(Activity.RESULT_OK,result);
         }catch(Throwable e){
             result.putString("stream","\nFAIL article smoke after "+t.assertions+" checks: "+e+"\n"+android.util.Log.getStackTraceString(e));
@@ -236,23 +297,30 @@ final class ArticleSmoke {
         h.clickText("article.md");
         t.check(picked.await(20,TimeUnit.SECONDS),"System file picker completed");
         t.check(error[0]==null&&opened[0]!=null&&opened[0].optBoolean("article"),"File article opened: "+error[0]);
-        h.apply(opened[0]);t.waitKeyboard();h.settle();
-        t.check(f.text().equals("# Статья из файла"),"File article in the field: "+f.text());
-        f.smooth("move in a file article",()->t.tap(t.a.books.next));
-        String paragraph=f.text();
+        h.apply(opened[0]);h.settle();
+        t.check(t.a.books.reading&&waitFor(()->"Статья из файла".equals(shown("u:0")),8000),"File article opens for reading: "+shown("u:0"));
+        noKeyboard("file article opened");
+        pick("u:1");
+        String paragraph=shown("u:1");
         t.check(paragraph.equals("Абзац из файла телефона, с арабским: "+AR+"."),"File paragraph exact: "+paragraph);
-        f.smooth("remark in a file article",()->{t.tap(t.a.books.review);h.settle();f.type("Замечание с телефона");h.settle();t.tap(t.a.books.review);});
+        t.tap(t.a.books.review);h.settle();t.waitKeyboard();
+        f.type("Замечание с телефона");h.settle();
+        t.tap(t.a.books.review);h.settle();noKeyboard("file remark done");
+        t.tap(t.a.books.edit);t.waitKeyboard();h.settle();
+        t.check(f.text().equals(paragraph),"File paragraph in the field: "+f.text());
         t.main(()->t.a.russian.setSelection(t.a.russian.length()));
         f.type(" Правка.");h.settle();
         // The app is closed before anything was saved: article, place and typing come back.
         t.main(()->{t.a.russian.append(" Набрано перед закрытием.");t.a.finish();});
         t.launch();
         for(int i=0;i<100&&(!t.a.books.ready||!t.a.books.active);i++)SystemClock.sleep(100);
-        h.settle();t.waitKeyboard();
+        h.settle();
         String edited=paragraph+" Правка. Набрано перед закрытием.";
         t.check(t.a.books.article&&f.text().equals(edited),"Article and last keystrokes recover after an immediate close: "+f.text()
             +" | notice: "+t.a.books.lastNotice+" | ready="+t.a.books.ready+" active="+t.a.books.active+" | "+h.js("JSON.stringify([localStorage.getItem('android.article.last'),(localStorage.getItem('android.article.doc')||'').length,(localStorage.getItem('android.article.draft')||'').length])"));
         t.check(!t.a.books.faulted&&doc().contains("{>>Замечание с телефона<<}"),"Remark kept across the restart");
+        t.check(t.a.books.reading&&waitFor(()->edited.equals(shown("u:1"))&&reads("Замечание с телефона"),8000),"The reopened article is read with the recovered text: "+shown("u:1"));
+        noKeyboard("reopened article");
         t.main(()->t.a.books.saveNow());
         t.check(waitFor(()->!t.a.books.state.optBoolean("dirty"),8000),"File article saved through Android storage");
         t.check(doc().contains(edited+"\n\n{>>Замечание с телефона<<}\n"),"Edit and remark in the file text: "+doc());

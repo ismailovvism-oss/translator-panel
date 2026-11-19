@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
     int ruStart, ruEnd, ruScroll, arScroll;
     Typeface naskh, amiri;
     boolean saveFailed;
-    android.window.OnBackInvokedCallback panelBack;
+    android.window.OnBackInvokedCallback panelBack, editBackCallback;
     BookController books;
 
     @Override public void onCreate(Bundle savedInstanceState) {
@@ -175,6 +175,8 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.addView(title, new LinearLayout.LayoutParams(-1, -2));
         caption = label("", 12, MUTED);
+        // An Arabic quote in the line (a remark's paragraph) must not turn the whole line right to left.
+        caption.setTextDirection(View.TEXT_DIRECTION_LTR);
         caption.setSingleLine(true);
         caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
         heading.addView(caption, new LinearLayout.LayoutParams(-1, -2));
@@ -434,6 +436,45 @@ public class MainActivity extends Activity {
         applyZone();
     }
 
+    /** Reading an article takes no keyboard; the field (and a remark being written) does. */
+    boolean wantsKeyboard() { return books == null || !books.quietReading(); }
+    void hideKeyboard() {
+        if (Build.VERSION.SDK_INT >= 30 && root.getWindowInsetsController() != null) root.getWindowInsetsController().hide(WindowInsets.Type.ime());
+        else ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(root.getWindowToken(), 0);
+    }
+    /**
+     * 0 — the field takes the whole page (translation, «Править»); 1 — the reader takes it and the
+     * keyboard is away; 2 — a remark is being written: the field is a strip under the reader, and
+     * the text above stays where it was.
+     */
+    void readingLayout(int mode, View reader) {
+        FrameLayout.LayoutParams field = (FrameLayout.LayoutParams) workspace.getLayoutParams();
+        FrameLayout.LayoutParams text = (FrameLayout.LayoutParams) reader.getLayoutParams();
+        int strip = dp(112);
+        reader.setVisibility(mode == 0 ? View.GONE : View.VISIBLE);
+        text.bottomMargin = mode == 2 ? strip : 0;
+        reader.setLayoutParams(text);
+        field.height = mode == 2 ? strip : -1;
+        field.gravity = mode == 2 ? Gravity.BOTTOM : FrameLayout.LayoutParams.UNSPECIFIED_GRAVITY;
+        workspace.setLayoutParams(field);
+        workspace.setPadding(0, mode == 2 ? dp(1) : 0, 0, 0);
+        workspace.setBackgroundColor(mode == 2 ? LINE : Color.TRANSPARENT);
+        workspace.setVisibility(mode == 1 ? View.INVISIBLE : View.VISIBLE);
+        if (!panel.equals("editor")) return;
+        if (mode == 1) hideKeyboard(); else keepKeyboard(russian);
+    }
+    /** «Назад» from the field of an article returns to reading instead of leaving the app. */
+    void editBack(boolean on) {
+        if (Build.VERSION.SDK_INT < 33 || on == (editBackCallback != null)) return;
+        if (on) {
+            editBackCallback = () -> { if (books != null) books.enterReading(); };
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, editBackCallback);
+        } else {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(editBackCallback);
+            editBackCallback = null;
+        }
+    }
+
     void renderPeek() {
         boolean visible = (held || locked) && panel.equals("editor") && !articleOn;
         arabicScroll.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
@@ -522,6 +563,7 @@ public class MainActivity extends Activity {
             v.setTextColor(PALETTE[arColor]);
             v.setLineSpacing(0, 1.5f);
         }
+        if (books != null) books.restyle();
         renderPeek();
     }
 
@@ -572,6 +614,7 @@ public class MainActivity extends Activity {
         settingsButton.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);
         if (next.equals("settings")) buildSettings();
         else if (next.equals("source")) keepKeyboard(sourceEditor);
+        else if (!wantsKeyboard()) hideKeyboard();
         else {
             russian.requestFocus();
             russian.setSelection(clamp(Math.min(ruStart, ruEnd), russian.length()),
@@ -710,7 +753,7 @@ public class MainActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && russian != null && (books == null || !books.toolsVisible)) keepKeyboard(panel.equals("source") ? sourceEditor : russian);
+        if (hasFocus && russian != null && (books == null || !books.toolsVisible) && wantsKeyboard()) keepKeyboard(panel.equals("source") ? sourceEditor : russian);
         if (!hasFocus && russian != null) { held = false; renderPeek(); }
     }
 
@@ -718,7 +761,7 @@ public class MainActivity extends Activity {
         super.onResume();
         // A recreated Activity can reuse an already focused window and receive no new
         // window-focus transition. Request input on entry as well as on focus changes.
-        if (russian != null && (books == null || !books.toolsVisible)) root.post(() -> keepKeyboard(panel.equals("source") ? sourceEditor : russian));
+        if (russian != null && (books == null || !books.toolsVisible) && wantsKeyboard()) root.post(() -> keepKeyboard(panel.equals("source") ? sourceEditor : russian));
         if (books != null) books.resume();
     }
 
@@ -726,6 +769,7 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (books != null && books.toolsVisible) books.closeTools();
         else if (!panel.equals("editor")) showPanel("editor");
+        else if (books != null && books.article && !books.reading) books.enterReading();
         else super.onBackPressed();
     }
 

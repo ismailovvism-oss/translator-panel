@@ -11,7 +11,8 @@
   APK их собирает `android-lab/tools/bundle-baza.mjs` в `baza-remarks.js`. **Второй разбор
   замечаний здесь не заводить и руками не копировать** — менять в «Базе» и пересобирать.
 - Режим — `android-lab/app/src/main/assets/android-article.js` (грузится перед
-  `android-core.js`), экран — `BookController.article`. Правила и проверки —
+  `android-core.js`), экран — `BookController.article`. С 0.8 статья открывается
+  сплошным чтением (`ArticleReader`, без клавиатуры), «Править» — прежний экран абзаца. Правила и проверки —
   `android-lab/README.md`, «Android 0.7: правила режима статьи».
 - Служба `sync/vychitka-sync.py`: папка статей — `"content": "md"` в настройках (все `*.md`
   папки, кроме скрытых подпапок), связать — `vychitka-sync link ПАПКА АДРЕС --content md`;

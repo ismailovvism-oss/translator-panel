@@ -30,6 +30,12 @@ final class BookController implements CoreHost.Listener {
     boolean active, toolsVisible, ready, busy, loading, navigating, faulted, readOnly, slow, saving;
     /** An article is open: one Markdown file without an original, remarks live in its text. */
     boolean article;
+    /** The article is shown as one scrolling text without a keyboard (the way an article opens). */
+    boolean reading;
+    /** The reader should bring the current paragraph into view (it was chosen from a list). */
+    boolean jump;
+    int layout;
+    ArticleReader reader;
     long removeConfirm;
     String removeKey = "";
     int queuedMoves;
@@ -43,10 +49,11 @@ final class BookController implements CoreHost.Listener {
     final Runnable groupReset = () -> { groupConfirm = 0; decorate(); };
     final Runnable autoSaveTask = this::autoSave;
     final Runnable statusTask = this::readStatus;
+    final Runnable resumeTask = this::resume;
     Runnable queued;
     ScrollView list;
     LinearLayout nav;
-    Button previous, review, next, original, remarks;
+    Button previous, review, next, original, remarks, edit, read;
     ProgressBar progress;
 
     BookController(MainActivity activity) {
@@ -69,7 +76,15 @@ final class BookController implements CoreHost.Listener {
         remarks.setVisibility(View.GONE);
         nav.addView(remarks,new LinearLayout.LayoutParams(0,a.dp(48),1));
         // Large system fonts on a narrow phone: the label shrinks instead of wrapping and clipping.
-        for(Button b:new Button[]{review,original,remarks}){b.setMaxLines(1);b.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);}
+        // Reading: «Править» opens the picked paragraph in the field; there «К чтению» returns.
+        edit = a.button("Править", "Править этот абзац: откроется поле с клавиатурой", this::enterEdit);
+        read = a.button("К чтению", "Читать статью сплошным текстом", this::enterReading);
+        edit.setVisibility(View.GONE);read.setVisibility(View.GONE);
+        nav.addView(edit,nav.indexOfChild(remarks),new LinearLayout.LayoutParams(0,a.dp(48),1));
+        nav.addView(read,new LinearLayout.LayoutParams(0,a.dp(48),1));
+        reader = new ArticleReader(a,this);
+        a.body.addView(reader.scroll,a.body.indexOfChild(core.view),a.match());
+        for(Button b:new Button[]{review,original,remarks,edit,read}){b.setMaxLines(1);b.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);}
         nav.setVisibility(View.GONE);
         a.root.addView(nav,a.root.indexOfChild(a.footer));
         // Fits inside the existing 56dp heading; never changes the editor's height.
@@ -129,7 +144,7 @@ final class BookController implements CoreHost.Listener {
                 // Keep the native text, base and caret: pending typing still belongs
                 // to that exact version. Metadata alone is safe to refresh here.
                 scheduleDirty(state);
-                decorate();
+                decorate();refreshReader();
             }
             Runnable nextJob=queued;queued=null;if(nextJob!=null)nextJob.run();
         });
@@ -143,10 +158,13 @@ final class BookController implements CoreHost.Listener {
 
     void apply(JSONObject value) {
         if(value==null)return;
-        boolean wasActive=active;
-        String previous=current!=null?current.optString("key"):null;
+        boolean wasActive=active,wasArticle=article;
+        String previous=current!=null?current.optString("key"):null,document=state.optString("workspace")+"\n"+state.optString("label");
         state=value;active=value.optBoolean("active");current=value.optJSONObject("current");
         article=active&&value.optBoolean("article");
+        // An article opens for reading; «Править» is a step from there.
+        if(article&&(!wasArticle||!document.equals(value.optString("workspace")+"\n"+value.optString("label")))){reading=true;jump=true;reader.rev=-1;}
+        if(!article)reading=false;
         a.articleMode(article);
         if(active)a.prefs.edit().putBoolean("bookAutoOpen",true).apply();
         if(active && current!=null){
@@ -179,7 +197,54 @@ final class BookController implements CoreHost.Listener {
         // Unsaved work (a review mark, a tool's edit) goes to the book after a pause.
         scheduleDirty(value);
         a.renderPeek();
+        refreshReader();
     }
+    /** Reading, and no remark is being written: nothing on screen takes the keyboard. */
+    boolean quietReading(){return article&&reading&&!(current!=null&&current.has("remark"));}
+    private String paragraph(){return current==null?"":current.has("parent")?current.optString("parent"):current.optString("key");}
+    /** Draws the article again when its text has changed; a remark being typed waits till it is done. */
+    void refreshReader(){
+        if(!article||!reading)return;
+        reader.select(paragraph());
+        int rev=state.optInt("rev",-1);
+        if(current!=null&&(current.has("remark")||current.has("note")))return;
+        if(rev==reader.rev){if(jump){jump=false;reader.show(paragraph(),true);}return;}
+        if(rev==reader.loading)return;
+        reader.loading=rev;
+        core.call("articleRead",obj(),(value,error)->{
+            if(error!=null||value==null||!article){reader.loading=-1;return;}
+            boolean go=jump;jump=false;
+            reader.build(value,state.optJSONObject("remarks"),paragraph(),go);
+        });
+    }
+    void readerTap(String key){
+        if(!article||!reading||navigating||current!=null&&key.equals(paragraph())&&!current.has("remark"))return;
+        reader.select(key);
+        run("select",obj("key",key),false);
+    }
+    void readerWords(String key,String words){
+        if(!article||!reading||navigating)return;
+        reader.select(key);
+        run("articleRemark",obj("mode","new","key",key,"selected",words),false);
+    }
+    void readerFootnote(String id){
+        if(!article||navigating)return;
+        reading=false;
+        run("select",obj("key","fn:"+id),false);
+    }
+    /** From reading to the field with the keyboard, on the picked paragraph. */
+    void enterEdit(){
+        if(!article||current==null||navigating)return;
+        reading=false;decorate();
+    }
+    /** Back to reading; what was typed in the field reaches the article first. */
+    void enterReading(){
+        if(!article||navigating)return;
+        reading=true;jump=true;
+        if(current!=null&&(current.has("note")||current.has("remark")))run("select",obj("key",current.optString("parent")),false);
+        else flush(()->{decorate();refreshReader();});
+    }
+    void restyle(){if(reader!=null){reader.rev=-1;refreshReader();}}
     private void applyEditable(){
         readOnly=active&&(current==null||!current.optBoolean("editable"));
         a.russian.setEnabled(!faulted);
@@ -221,14 +286,17 @@ final class BookController implements CoreHost.Listener {
                     }
                     if(article&&value.optBoolean("dirty")&&!value.optBoolean("clash"))scheduleAutoSave(RETRY_DELAY);
                 }
-                decorate();
+                decorate();refreshReader();
                 Runnable nextJob=queued;queued=null;if(nextJob!=null)nextJob.run();
             });
         });
     }
     /** Back in the app: what was done on another device appears in the same field. */
     void resume(){
-        if(!ready||!active||faulted||busy||navigating)return;
+        handler.removeCallbacks(resumeTask);
+        if(!ready||!active||faulted)return;
+        // Back in the app while the save on leaving is still running: check right after it.
+        if(busy||navigating){handler.postDelayed(resumeTask,400);return;}
         busy=true;
         core.call("refresh",obj("tools",toolsVisible),(value,error)->{
             busy=false;
@@ -265,7 +333,7 @@ final class BookController implements CoreHost.Listener {
         if(faulted){finishNavigation();notice("Скопируйте черновик или вернитесь к версии книги через меню",true);return;}
         sendEdit(value->{
             state=value;current=value.optJSONObject("current");
-            decorate();
+            decorate();refreshReader();
             Runnable nextJob=queued;queued=null;
             if(nextJob!=null)nextJob.run();else if(after!=null)flush(after);
             else if(!a.russian.getText().toString().equals(base))handler.post(flushTask);
@@ -293,6 +361,7 @@ final class BookController implements CoreHost.Listener {
             if(!web&&"move".equals(action))queuedMoves+=args.optInt("direction");
             return;
         }
+        if("select".equals(action)&&a.panel.equals("list"))jump=true;
         // The editor stays enabled and focused: the keyboard and field never move.
         navigating=true;handler.postDelayed(slowTask,300);
         String from=current!=null?current.optString("key"):null;
@@ -335,7 +404,7 @@ final class BookController implements CoreHost.Listener {
     private void finishNavigation() {
         navigating=false;handler.removeCallbacks(slowTask);slow=false;setNavEnabled(true);
         applyEditable();
-        if(!toolsVisible&&a.panel.equals("editor")&&!a.russian.hasFocus())a.keepKeyboard(a.russian);
+        if(!toolsVisible&&a.panel.equals("editor")&&!a.russian.hasFocus()&&a.wantsKeyboard())a.keepKeyboard(a.russian);
         decorate();
         if(queuedMoves!=0&&active&&!faulted&&!toolsVisible&&a.panel.equals("editor")){
             int direction=Integer.signum(queuedMoves);queuedMoves-=direction;
@@ -349,7 +418,18 @@ final class BookController implements CoreHost.Listener {
         nav.setVisibility(active&&!toolsVisible&&a.panel.equals("editor")?View.VISIBLE:View.GONE);
         a.sourceMode(active);
         original.setVisibility(!article&&a.zone==0?View.VISIBLE:View.GONE);
-        remarks.setVisibility(article?View.VISIBLE:View.GONE);
+        boolean quiet=article&&reading,composing=quiet&&current!=null&&current.has("remark");
+        // 0 — the field with the keyboard, 1 — reading, 2 — reading with a remark being written.
+        int mode=!quiet?0:composing?2:1;
+        if(mode!=layout){
+            layout=mode;a.readingLayout(mode,reader.scroll);
+            if(mode==2)reader.scroll.postDelayed(()->reader.show(paragraph(),false),350);
+        }
+        a.editBack(article&&!reading&&a.panel.equals("editor"));
+        previous.setVisibility(quiet?View.GONE:View.VISIBLE);next.setVisibility(quiet?View.GONE:View.VISIBLE);
+        remarks.setVisibility(quiet?View.VISIBLE:View.GONE);
+        edit.setVisibility(quiet&&!composing?View.VISIBLE:View.GONE);edit.setEnabled(!slow&&current!=null);
+        read.setVisibility(article&&!reading?View.VISIBLE:View.GONE);read.setEnabled(!slow);
         a.icon(original,a.locked?R.drawable.ic_lock_closed:0);
         original.setBackground(a.surfaceOf(a.locked?MainActivity.SELECTED:MainActivity.HOLD));
         boolean editor=active&&a.panel.equals("editor")&&!toolsVisible;
@@ -365,7 +445,7 @@ final class BookController implements CoreHost.Listener {
             JSONArray notes=current.optJSONArray("notes");
             a.noteButton.setText(current.has("note")?"Сноска "+nextNote+" →":notes.length()==1?"Сноска":"Сноски "+notes.length());
         }
-        a.serviceText(editor&&current!=null&&current.optJSONArray("service")!=null?join(current.optJSONArray("service")):null);
+        a.serviceText(editor&&!quiet&&current!=null&&current.optJSONArray("service")!=null?join(current.optJSONArray("service")):null);
         if(!editor)return;
         if(article)decorateRemarks();
         if(current==null){a.caption.setText(article?"В статье пока нет текста":"В разделе пока нет абзацев · откройте полную вычитку");return;}
@@ -417,7 +497,7 @@ final class BookController implements CoreHost.Listener {
             // Like a footnote: the paragraph stays the context; «К абзацу» returns to it.
             saveCaption(remark.optString("about"));
             a.title.setText(remark.optString("title"));a.title.setTooltipText(null);
-            review.setText("← К абзацу");review.setEnabled(!slow);
+            review.setText(reading?"✓ Готово":"← К абзацу");review.setEnabled(!slow);
             a.russian.setHint("reply".equals(remark.optString("mode"))?"Что не так, или ответ на вопрос…":"Текст замечания…");
             return;
         }
@@ -426,8 +506,9 @@ final class BookController implements CoreHost.Listener {
         saveCaption(info);
         String title=current.optString("heading",state.optString("title","Статья"));
         a.title.setText(title);a.title.setTooltipText(title);
-        // With remarks already here the button opens them (and offers one more).
-        review.setText(mine>0?"✎ У абзаца: "+mine:"✎ Замечание");
+        // In the field a paragraph with remarks shows them first (and offers one more);
+        // in reading they stand under the paragraph, so the button always writes a new one.
+        review.setText(mine>0&&!reading?"✎ У абзаца: "+mine:"✎ Замечание");
         review.setEnabled(!slow);
         a.russian.setHint("Текст абзаца…");
     }
@@ -466,6 +547,7 @@ final class BookController implements CoreHost.Listener {
     /** «✎ Замечание»: to the selected words, to the paragraph, or — if it already has some — their list. */
     void remarkTap(){
         if(!article||current==null||navigating||current.has("remark")||current.has("note"))return;
+        if(reading){run("articleRemark",obj("mode","new","selected",reader.selection()),false);return;}
         int from=a.russian.getSelectionStart(),to=a.russian.getSelectionEnd();
         String selected=from>=0&&to>from?a.russian.getText().subSequence(from,to).toString():"";
         if(selected.trim().isEmpty()&&current.optInt("remarks")>0){remarksPanel(current.optString("key"));return;}
@@ -495,7 +577,8 @@ final class BookController implements CoreHost.Listener {
         return out.toString();
     }
     void applyTheme(){
-        for(Button b:new Button[]{previous,review,next,remarks}){b.setBackground(a.surfaceOf(MainActivity.PAPER));b.setTextColor(MainActivity.ACCENT);}
+        for(Button b:new Button[]{previous,review,next,remarks,edit,read}){b.setBackground(a.surfaceOf(MainActivity.PAPER));b.setTextColor(MainActivity.ACCENT);}
+        restyle();
         original.setTextColor(MainActivity.ACCENT);
         progress.setProgressTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));
         progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(MainActivity.LINE));
@@ -509,6 +592,8 @@ final class BookController implements CoreHost.Listener {
     void menu() {
         LinearLayout content=panel(article?"Статья":"Вычитка");
         if(article){
+            if(reading)entry(content,"Править по абзацам (поле и клавиатура)",()->{a.showPanel("editor");enterEdit();});
+            else entry(content,"Читать сплошным текстом",()->{a.showPanel("editor");enterReading();});
             entry(content,state.optBoolean("dirty")?"Сохранить сейчас":"Сохранить сейчас · всё сохранено",this::saveNow);
             entry(content,remarksText(),()->remarksPanel(null));
             entry(content,"Общее замечание ко всей статье",()->run("articleRemark",obj("mode","gen"),false));
@@ -654,7 +739,8 @@ final class BookController implements CoreHost.Listener {
         }
         if(shown==0)note(content,unit==null?"Замечаний пока нет. Кнопка «✎ Замечание» под текстом — к абзацу; выделите слова — к словам.":"К этому абзацу замечаний больше нет.");
     }
-    private void card(LinearLayout content,JSONObject item,String unit){
+    /** One remark with its thread and actions; the same card in the list and under a paragraph. */
+    View card(LinearLayout content,JSONObject item,String unit){
         LinearLayout box=a.column();box.setBackground(a.surfaceOf(MainActivity.PAPER));box.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(8));
         String status=item.optString("status"),gone=item.optString("gone"),phrase=item.optString("phrase"),anchor=item.optString("anchor");
         String where="gen".equals(item.optString("kind"))?(gone.isEmpty()?"ко всей статье":"к удалённому абзацу"):item.optInt("position")>0?"абзац "+item.optInt("position"):"начало текста";
@@ -685,6 +771,7 @@ final class BookController implements CoreHost.Listener {
         box.addView(actions);
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=a.dp(8);
         content.addView(box,params);
+        return box;
     }
     private TextView line(String text,int size,int color){
         TextView t=a.label(text,size,color);t.setGravity(android.view.Gravity.START);t.setPadding(0,a.dp(2),0,a.dp(2));

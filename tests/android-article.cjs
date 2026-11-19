@@ -85,6 +85,11 @@ const computer=change=>{const f=repo.get('Статья.md');repo.set('Стать
   assert.deepEqual(v.chapters.map(c=>[c.label,c.title]),[['u:0','Проба вычитки'],['u:3','Раздел со списком']]);
   assert.deepEqual(v.units.map(u=>u.preview).slice(4,8),['пункт один','пункт два продолжение пункта','пункт три','[!note] Выноска Текст выноски.']);
   assert.deepEqual(v.remarks,{total:0,open:0,answers:0,done:0,list:[]});
+  // Сплошное чтение: вся статья разом, абзацы без строк замечаний, сноски отдельно.
+  let read=await call('articleRead');
+  assert.equal(read.rev,v.rev);
+  assert.deepEqual(read.units.map(u=>[u.key,u.head,u.item]).slice(0,5),[['u:0',1,false],['u:1',0,false],['u:2',0,false],['u:3',2,false],['u:4',0,true]]);
+  assert.deepEqual([read.units[2].text,read.units[5].text,read.notes],[AR,'- пункт два\n  продолжение пункта',[{id:'1',text:'Текст сноски.'}]]);
 
   // Правка абзаца в том же поле; арабский абзац цел посимвольно; заголовок файла не тронут.
   v=await call('move',{direction:1});
@@ -112,8 +117,16 @@ const computer=change=>{const f=repo.get('Статья.md');repo.set('Стать
   v=await call('select',{key:v.current.parent});
   assert.deepEqual([v.current.key,v.current.text,v.current.remarks],['u:1','Первый абзац о доводе, исправлен.\nВторая строка абзаца.',1]);
 
-  // Замечание к выделенным словам.
-  v=await call('articleRemark',{mode:'new',selected:'  исправлен. '});
+  // Экран чтения узнаёт о правке по номеру версии; строк замечаний в тексте для чтения нет.
+  read=await call('articleRead');
+  assert.ok(read.rev>1&&read.rev===v.rev,'revision grows with every change');
+  assert.equal(read.units[1].text,'Первый абзац о доводе, исправлен.\nВторая строка абзаца.');
+  assert.ok(!read.units.some(u=>u.text.includes('{>>')),'remark lines never reach the reading text');
+  // Замечание к выделенным словам — к абзацу, на который нажали в чтении (ключ), даже если
+  // текущим был другой.
+  v=await call('select',{key:'u:4'});
+  v=await call('articleRemark',{mode:'new',key:'u:1',selected:'  исправлен. '});
+  assert.equal(v.current.parent,'u:1');
   assert.equal(v.current.remark.about,'к словам «исправлен.»');
   v=await edit('r:new','','Слово лишнее');
   v=await call('select',{key:'u:1'});

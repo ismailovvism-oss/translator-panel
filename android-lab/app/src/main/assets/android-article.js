@@ -509,6 +509,20 @@
     art = null; store(LAST, null); store(DRAFT, null); store(DOC, null);
   }
 
+  // Номер версии текста: растёт при любой правке (своей, с компьютера, от слияния). По нему
+  // экран чтения узнаёт, что статью пора перерисовать.
+  function revision() {
+    if (art.revText !== art.text) { art.revText = art.text; art.rev = (art.rev || 0) + 1; }
+    return art.rev;
+  }
+  // Вся статья для сплошного чтения: абзацы как в поле (без строк замечаний) и сноски.
+  function reading() {
+    const P = parse();
+    return {rev: revision(),
+      units: P.units.map(u => ({key: u.key, text: u.text, item: !!u.item, head: u.head ? u.text.match(/^\s*(#+)/)[1].length : 0})),
+      notes: [...P.defs.values()].map(f => ({id: f.id, text: f.text}))};
+  }
+
   // ---------- снимок для родного экрана ----------
   function snapshot() {
     const P = parse(), s = art.session, units = P.units, parentKey = paragraphKey();
@@ -537,7 +551,7 @@
       } else current = base;
     }
     return {
-      active: true, article: true, mode: 'article', kind: art.kind, workspace: art.ws, label: art.path, title: art.name,
+      active: true, article: true, mode: 'article', kind: art.kind, workspace: art.ws, label: art.path, title: art.name, rev: revision(),
       dirty: dirty(), textDirty: dirty(), autosaveEnabled: true, backupSaved: !art.backupFailed, offline: !!art.offline, clash: !!art.clash,
       total: units.length,
       chapters: units.filter(x => x.head).map(x => ({label: x.key, title: x.text.replace(/^\s*#+\s*/, '').trim(), level: x.text.match(/^\s*(#+)/)[1].length})),
@@ -567,7 +581,14 @@
       await open('file');
       return snapshot();
     },
-    async articleRemark(args) { need(); startRemark(args); return snapshot(); },
+    async articleRead() { need(); return reading(); },
+    // key — абзац, выбранный в сплошном чтении (иначе замечание к текущему абзацу).
+    async articleRemark(args) {
+      need();
+      const key = String(args.key || '');
+      if (key.startsWith('u:') && key !== paragraphKey()) select(leaveFor(key));
+      startRemark(args); return snapshot();
+    },
     async articleRemarkAct(args) { need(); actRemark(args); return snapshot(); },
     async articleFootnote(args) { need(); addFootnote(args); return snapshot(); },
   };
