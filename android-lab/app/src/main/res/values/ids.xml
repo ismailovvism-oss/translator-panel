@@ -2,4 +2,5 @@
 <resources>
     <item name="cursor_tag" type="id" />
     <item name="remark_action" type="id" />
+    <item name="reader_sig" type="id" />
 </resources>

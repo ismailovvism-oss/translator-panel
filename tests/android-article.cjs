@@ -83,7 +83,8 @@ const computer=change=>{const f=repo.get('Статья.md');repo.set('Стать
   assert.deepEqual([v.active,v.article,v.title,v.total,v.dirty],[true,true,'Статья',10,false]);
   assert.deepEqual([v.current.key,v.current.text,v.current.editable,v.current.source],['u:0','# Проба вычитки',true,'']);
   assert.deepEqual(v.chapters.map(c=>[c.label,c.title]),[['u:0','Проба вычитки'],['u:3','Раздел со списком']]);
-  assert.deepEqual(v.units.map(u=>u.preview).slice(4,8),['пункт один','пункт два продолжение пункта','пункт три','[!note] Выноска Текст выноски.']);
+  assert.equal(v.units,undefined,'the snapshot does not carry every paragraph');
+  assert.deepEqual((await call('articleUnits')).units.map(u=>u.preview).slice(4,8),['пункт один','пункт два продолжение пункта','пункт три','[!note] Выноска Текст выноски.']);
   assert.deepEqual(v.remarks,{total:0,open:0,answers:0,done:0,list:[]});
   // Сплошное чтение: вся статья разом, абзацы без строк замечаний, сноски отдельно.
   let read=await call('articleRead');

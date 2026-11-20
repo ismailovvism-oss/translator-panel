@@ -11,6 +11,9 @@
   const PASS = Symbol('pass');
   const LAST = 'android.article.last', DOC = 'android.article.doc', DRAFT = 'android.article.draft';
   const GH = 'android.article.github', TOKEN = 'android.article.token';
+  // Последняя открытая статья (переживает возврат к книге) и последний прочитанный список статей:
+  // список «На вычитку» показывается сразу, а свежий подтягивается следом.
+  const RECENT = 'android.article.recent', LISTED = 'android.article.list';
   const load = key => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
   const store = (key, value) => {
     try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); return true; }
@@ -43,10 +46,16 @@
         let tree;
         try { tree = await ghFetch(this.token(), 'GET', `${this.api(cfg)}/git/trees/${encodeURIComponent(cfg.branch)}?recursive=1`); }
         catch (e) { if (e.status === 404 || e.status === 409) return []; throw e; }   // пустой репозиторий
-        return (tree.tree || [])
+        const items = (tree.tree || [])
           .filter(f => f.type === 'blob' && /\.md$/i.test(f.path) && !f.path.split('/').some(part => part.startsWith('.')))
           .map(f => ({path: f.path, name: f.path.replace(/\.md$/i, '')}))
-          .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+          // Сначала статьи из корня папки, потом подпапки по алфавиту: телефон показывает их группами.
+          .sort((a, b) => {
+            const fa = a.name.includes('/') ? a.name.slice(0, a.name.lastIndexOf('/')) : '', fb = b.name.includes('/') ? b.name.slice(0, b.name.lastIndexOf('/')) : '';
+            return fa === fb ? a.name.localeCompare(b.name, 'ru') : !fa ? -1 : !fb ? 1 : fa.localeCompare(fb, 'ru');
+          });
+        store(LISTED, {repo: cfg.owner + '/' + cfg.repo, items});
+        return items;
       },
       async open(entry) {
         const cfg = this.config();
@@ -497,6 +506,7 @@
     } else next.base = next.text = fresh;
     persist();
     store(LAST, {kind, entry: doc.entry});
+    store(RECENT, {kind, entry: doc.entry, name: doc.name, path: doc.path});
     select(localStorage.getItem(posKey()));
   }
   async function close() {
@@ -514,6 +524,12 @@
   function revision() {
     if (art.revText !== art.text) { art.revText = art.text; art.rev = (art.rev || 0) + 1; }
     return art.rev;
+  }
+  // Список абзацев с началом текста — только по просьбе (экран «Абзацы статьи»): в снимке после
+  // каждой правки он был бы лишним грузом — в статье на 1 МБ это тысячи строк.
+  function unitList() {
+    const P = parse(), waiting = list => list.filter(r => r.status !== 'open').length;
+    return P.units.map(x => ({key: x.key, preview: short(plain(x.text), 120), heading: '', head: x.head, remarks: x.remarks.length, answers: waiting(x.remarks)}));
   }
   // Вся статья для сплошного чтения: абзацы как в поле (без строк замечаний) и сноски.
   function reading() {
@@ -555,7 +571,6 @@
       dirty: dirty(), textDirty: dirty(), autosaveEnabled: true, backupSaved: !art.backupFailed, offline: !!art.offline, clash: !!art.clash,
       total: units.length,
       chapters: units.filter(x => x.head).map(x => ({label: x.key, title: x.text.replace(/^\s*#+\s*/, '').trim(), level: x.text.match(/^\s*(#+)/)[1].length})),
-      units: units.map(x => ({key: x.key, preview: short(plain(x.text), 120), heading: '', head: x.head, remarks: x.remarks.length, answers: waiting(x.remarks)})),
       remarks: {total: P.remarks.length, open, answers: P.remarks.length - open, done: count('done'),
         list: P.remarks.map(r => ({n: r.n, kind: r.kind, status: r.status, state: R.STATUS_LABEL[r.status], raw: r.raw, text: r.text,
           phrase: r.phrase || '', gone: r.gone || '', anchor: r.kind === 'par' ? r.anchor || '' : '',
@@ -570,8 +585,10 @@
   // получает общее ядро.
   const OWN = {
     async articleInfo() {
-      const cfg = SOURCES.github.config();
-      return {github: cfg ? cfg.owner + '/' + cfg.repo : '', hasToken: !!SOURCES.github.token(), open: !!art};
+      const cfg = SOURCES.github.config(), repo = cfg ? cfg.owner + '/' + cfg.repo : '', listed = load(LISTED), recent = load(RECENT);
+      return {github: repo, hasToken: !!SOURCES.github.token(), open: !!art, current: art ? art.path : '', kind: art ? art.kind : '',
+        recent: recent && recent.kind === 'github' && recent.path ? {path: recent.path, name: recent.name} : null,
+        cached: listed && listed.repo === repo ? listed.items : null};
     },
     async articleConnect(args) { await SOURCES.github.connect(args); return {items: await SOURCES.github.list(), github: SOURCES.github.config().owner + '/' + SOURCES.github.config().repo}; },
     async articleList() { return {items: await SOURCES.github.list()}; },
@@ -582,6 +599,7 @@
       return snapshot();
     },
     async articleRead() { need(); return reading(); },
+    async articleUnits() { need(); return {units: unitList()}; },
     // key — абзац, выбранный в сплошном чтении (иначе замечание к текущему абзацу).
     async articleRemark(args) {
       need();

@@ -14,10 +14,17 @@
     const reply=(json,status=200)=>new Response(JSON.stringify(json),{status,headers:{'Content-Type':'application/json'}});
     if(url===prefix)return reply({default_branch:'main'});
     if(url.startsWith(prefix+'/git/trees/'))return reply({tree:Object.entries(files).map(([path,f])=>({path,type:'blob',sha:f.sha}))});
+    // As GitHub does: a file over 1 MB comes without content, its text is read as a blob by sha.
+    if(url.startsWith(prefix+'/git/blobs/')){
+      const sha=decodeURIComponent(url.slice((prefix+'/git/blobs/').length)),f=Object.values(files).find(x=>x.sha===sha);
+      window.testArticles.blobs++;
+      return f?reply({sha,encoding:'base64',content:b64encodeUtf8(f.text)}):reply({message:'not found'},404);
+    }
     if(!url.startsWith(prefix+'/contents/'))throw Error('Unexpected request: '+url);
     const path=decodeURIComponent(url.slice((prefix+'/contents/').length).split('?')[0]);
     if(method==='GET'){
-      const f=files[path];return f?reply({sha:f.sha,encoding:'base64',content:b64encodeUtf8(f.text)}):reply({message:'not found'},404);
+      const f=files[path];if(!f)return reply({message:'not found'},404);
+      return new TextEncoder().encode(f.text).length>1048576?reply({sha:f.sha,encoding:'none',content:''}):reply({sha:f.sha,encoding:'base64',content:b64encodeUtf8(f.text)});
     }
     if(method==='PUT'){
       const body=JSON.parse(opts.body),f=files[path];
@@ -27,5 +34,26 @@
     }
     throw Error('Unexpected write: '+method);
   };
-  window.testArticles={files,requests,delay:0,front,arabic,restore:()=>{window.fetch=original;}};
+  // A long article shaped like the real large ones (a tafsir of ~1 MB): sections, service
+  // comments, paragraphs with marks and footnotes, list items, tables, Arabic quotes.
+  const big=(sections=200)=>{
+    const words=['довод','сказал','имам','аят','смысл','толкование','передатчик','хадис','знание','община','слово','вера','основа','признак','мнение','учёный'];
+    let seed=7;const next=()=>(seed=seed*1103515245+12345&0x7fffffff)%words.length;
+    const sentence=n=>{let s=[];for(let i=0;i<n;i++)s.push(words[next()]);s[0]=s[0][0].toUpperCase()+s[0].slice(1);return s.join(' ')+'.';};
+    let out=front+'# Большая статья\n\n',notes=0,defs='';
+    for(let s=1;s<=sections;s++){
+      out+='## Раздел '+s+'\n\n<!-- из: урок '+s+' › служебная пометка -->\n\n';
+      for(let p=0;p<8;p++){
+        let para='';for(let k=0;k<6;k++)para+=sentence(7)+' ';
+        para=para.replace(' сказал ',' **сказал** ').replace(' смысл ',' *смысл* ').trim();
+        if(p%3===0){notes++;para+='[^'+notes+']';defs+='[^'+notes+']: Сноска '+notes+'. '+sentence(9)+'\n';}
+        out+=para+'\n\n';
+      }
+      out+='- '+sentence(5)+'\n- '+sentence(6)+'\n- '+sentence(4)+'\n\n';
+      if(s%10===0)out+='| Имя | Смысл |\n|---|---|\n| '+sentence(2)+' | '+sentence(3)+' |\n\n';
+      out+=arabic+' — '+sentence(3)+'\n\n';
+    }
+    return out+defs;
+  };
+  window.testArticles={files,requests,delay:0,front,arabic,big,blobs:0,restore:()=>{window.fetch=original;}};
 })();

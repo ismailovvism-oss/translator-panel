@@ -55,6 +55,8 @@ final class ArticleSmoke {
         }
         return null;
     }
+    /** The open list has a button with this label. */
+    boolean listed(String text){boolean[] v={false};t.runOnMainSync(()->v[0]=t.a.books.list!=null&&find(t.a.books.list,text)!=null);return v[0];}
     void press(String text)throws Exception{
         boolean[] done={false};
         t.main(()->{Button b=t.a.books.list!=null?find(t.a.books.list,text):null;if(b!=null){b.performClick();done[0]=true;}});
@@ -277,6 +279,33 @@ final class ArticleSmoke {
             t.check(new String(saved.getBytes(StandardCharsets.UTF_8),StandardCharsets.UTF_8).contains(AR2),"Arabic exact after the whole session");
             try(FileOutputStream out=new FileOutputStream(new File(t.getTargetContext().getExternalFilesDir(null),"article-github.md"))){out.write(saved.getBytes(StandardCharsets.UTF_8));}
             t.screenshot("article-09-end");
+
+            // One tap to the articles: the header button. The list known from the last time is there
+            // at once (GitHub answers slowly here on purpose); the open article is marked, folders
+            // are groups, the book and a phone file are in the same list.
+            t.main(()->t.check(t.a.articlesButton.getVisibility()==View.VISIBLE,"Articles button in the header"));
+            h.js("testArticles.delay=4000");
+            long asked=SystemClock.uptimeMillis();
+            t.tap(t.a.articlesButton);
+            t.check(waitFor(()->listed("● Статья")&&listed("Вторая"),2000)&&SystemClock.uptimeMillis()-asked<3000,"Articles in one tap, at once, without waiting for GitHub");
+            t.main(()->{
+                t.check(find(t.a.books.list,"← К переводу книги")!=null&&find(t.a.books.list,"Статья из файла на телефоне")!=null,"The book and a phone file are in the same list");
+                t.check(words(t.a.books.list,"Черновики")!=null,"A folder is a group of its own");
+            });
+            t.screenshot("article-10-one-tap");
+            h.js("testArticles.delay=0");
+            // The last article of an earlier time comes first; another article is two taps away.
+            h.js("localStorage.setItem('android.article.recent',JSON.stringify({kind:'github',entry:{path:'Черновики/Вторая.md'},name:'Черновики/Вторая',path:'Черновики/Вторая.md'}))");
+            t.main(()->t.a.showPanel("editor"));SystemClock.sleep(4500);
+            t.tap(t.a.articlesButton);
+            t.check(waitFor(()->listed("Продолжить: Вторая"),3000),"The last article comes first");
+            press("Продолжить: Вторая");
+            t.check(waitFor(()->"Черновики/Вторая.md".equals(t.a.books.state.optString("label")),8000)&&t.a.books.reading,"The last article opened for reading: "+t.a.books.state.optString("label"));
+            t.check(file().equals(saved),"Leaving an article for another saves it first");
+            t.tap(t.a.articlesButton);
+            t.check(waitFor(()->listed("● Вторая")&&!listed("Продолжить: Вторая"),3000),"The open article is marked, not offered to continue");
+            press("Статья");
+            t.check(waitFor(()->"Статья.md".equals(t.a.books.state.optString("label")),8000),"Back to the first article in two taps");
 
             h.js("testArticles.restore()");
             fileArticle();

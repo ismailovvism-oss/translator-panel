@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     ScrollView arabicScroll, settings;
     FrameLayout body, page, footer;
     LinearLayout root, workspace, controls, heading;
-    Button bottomHold, leftHold, rightHold, lock, sourceButton, settingsButton, noteButton, done;
+    Button bottomHold, leftHold, rightHold, lock, sourceButton, settingsButton, noteButton, done, articlesButton;
     TextView service;
     View headerRule;
     int theme;
@@ -160,7 +160,13 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout header = row();
-        header.setPadding(dp(14), 0, dp(6), 0);
+        header.setPadding(dp(2), 0, dp(6), 0);
+        // Articles on proofreading in one tap, from anywhere: the list, the last one first, the book.
+        articlesButton = button("", "Статьи на вычитку", () -> { if (books != null) books.articles(); });
+        icon(articlesButton, R.drawable.ic_articles);
+        LinearLayout.LayoutParams articlesParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        articlesParams.rightMargin = dp(4);
+        header.addView(articlesButton, articlesParams);
         // Title and the paragraph line under it share one header row.
         heading = new LinearLayout(this) {
             // In the «Заголовок» mode the whole title block holds the original, even over
@@ -522,7 +528,7 @@ public class MainActivity extends Activity {
                 e.invalidate();
             }
         }
-        for (Button b : new Button[]{sourceButton, settingsButton, noteButton, done, lock}) {
+        for (Button b : new Button[]{sourceButton, settingsButton, noteButton, done, lock, articlesButton}) {
             b.setBackground(surface(PAPER));
             b.setTextColor(ACCENT);
         }
@@ -531,6 +537,7 @@ public class MainActivity extends Activity {
             b.setTextColor(ACCENT);
         }
         icon(settingsButton, R.drawable.ic_more);
+        icon(articlesButton, R.drawable.ic_articles);
         if (sourceInBook != null && sourceInBook) icon(sourceButton, R.drawable.ic_sections);
         if (Build.VERSION.SDK_INT >= 30) {
             int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -612,6 +619,9 @@ public class MainActivity extends Activity {
         title.setText(next.equals("settings") ? "Настройки" : next.equals("source") ? "Оригинал" : "Вычитка");
         sourceButton.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);
         settingsButton.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);
+        articlesButton.setVisibility(next.equals("editor") ? View.VISIBLE : View.GONE);
+        // Without the button on the left the title keeps its usual margin.
+        ((View) heading.getParent()).setPadding(dp(next.equals("editor") ? 2 : 14), 0, dp(6), 0);
         if (next.equals("settings")) buildSettings();
         else if (next.equals("source")) keepKeyboard(sourceEditor);
         else if (!wantsKeyboard()) hideKeyboard();

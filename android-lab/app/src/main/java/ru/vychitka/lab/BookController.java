@@ -244,7 +244,7 @@ final class BookController implements CoreHost.Listener {
         if(current!=null&&(current.has("note")||current.has("remark")))run("select",obj("key",current.optString("parent")),false);
         else flush(()->{decorate();refreshReader();});
     }
-    void restyle(){if(reader!=null){reader.rev=-1;refreshReader();}}
+    void restyle(){if(reader!=null){reader.forget();reader.rev=-1;refreshReader();}}
     private void applyEditable(){
         readOnly=active&&(current==null||!current.optBoolean("editable"));
         a.russian.setEnabled(!faulted);
@@ -666,7 +666,11 @@ final class BookController implements CoreHost.Listener {
         label.setPadding(a.dp(4),a.dp(8),a.dp(4),a.dp(8));content.addView(label);return label;
     }
 
-    /** Articles of the connected repository; the first time — which repository. */
+    /**
+     * Articles on proofreading — the header button opens this in one tap. The last article comes
+     * first, then the list by folders; from an article the book is the first line. The list known
+     * from the last time shows at once, the fresh one from GitHub replaces it when it comes.
+     */
     void articles(){
         if(!ready){notice("Вычитка ещё загружается",false);return;}
         LinearLayout content=panel("Статьи на вычитку");a.caption.setText("Читаю список…");
@@ -674,23 +678,46 @@ final class BookController implements CoreHost.Listener {
             if(content.getParent()==null||list==null)return;
             if(error!=null||info==null){note(content,error!=null?error:"Список не прочитан");return;}
             String repo=info.optString("github");
-            if(repo.isEmpty()){a.caption.setText("Репозиторий не подключён");connectEntry(content,"");return;}
+            if(repo.isEmpty()){
+                a.caption.setText("Репозиторий не подключён");
+                articleEntries(content,info,null,"");connectEntry(content,"");return;
+            }
+            JSONArray cached=info.optJSONArray("cached");
             a.caption.setText(repo);
+            articleEntries(content,info,cached,cached==null?"Читаю список…":"");
             core.call("articleList",obj(),(value,listError)->{
                 if(content.getParent()==null||list==null)return;
-                if(listError!=null||value==null)note(content,"Список не прочитан: "+listError);
-                else articleEntries(content,value.optJSONArray("items"));
-                connectEntry(content,repo);
+                JSONArray items=value!=null?value.optJSONArray("items"):null;
+                if(items!=null&&cached!=null&&items.toString().equals(cached.toString()))return;
+                content.removeAllViews();
+                if(items!=null)articleEntries(content,info,items,"");
+                else articleEntries(content,info,cached,cached!=null?"Нет связи с GitHub — список с прошлого раза":"Список не прочитан: "+listError);
             });
         });
     }
-    private void articleEntries(LinearLayout content,JSONArray items){
-        if(items==null||items.length()==0){note(content,"В репозитории пока нет статей (.md). Положите статью в папку «На вычитку» на компьютере.");return;}
-        for(int i=0;i<items.length();i++){
-            JSONObject item=items.optJSONObject(i);String path=item.optString("path");
-            entry(content,item.optString("name"),()->run("articleOpen",obj("path",path),false));
+    private void articleEntries(LinearLayout content,JSONObject info,JSONArray items,String status){
+        String current="github".equals(info.optString("kind"))?info.optString("current"):"";
+        if(info.optBoolean("open"))entry(content,"← К переводу книги",()->run("reopen",obj(),false));
+        JSONObject recent=info.optJSONObject("recent");
+        if(recent!=null&&!recent.optString("path").equals(current)){
+            String path=recent.optString("path");
+            entry(content,"Продолжить: "+shortName(recent.optString("name")),()->run("articleOpen",obj("path",path),false));
         }
+        if(!status.isEmpty())note(content,status);
+        if(items!=null&&items.length()==0)note(content,"В репозитории пока нет статей (.md). Положите статью в папку «На вычитку» на компьютере.");
+        // Folders as groups: the root first, then each folder under its name.
+        String folder=null;
+        for(int i=0;items!=null&&i<items.length();i++){
+            JSONObject item=items.optJSONObject(i);String path=item.optString("path"),name=item.optString("name");
+            int cut=name.lastIndexOf('/');String here=cut<0?"":name.substring(0,cut);
+            if(!here.equals(folder)){if(!here.isEmpty()||folder!=null)group(content,here.isEmpty()?"На вычитку":here);folder=here;}
+            entry(content,(path.equals(current)?"● ":"")+name.substring(cut+1),()->run("articleOpen",obj("path",path),false));
+        }
+        group(content,"Ещё");
+        entry(content,"Статья из файла на телефоне",()->run("articlePick",obj(),false));
+        if(!info.optString("github").isEmpty())connectEntry(content,info.optString("github"));
     }
+    private static String shortName(String name){return name.substring(name.lastIndexOf('/')+1);}
     private void connectEntry(LinearLayout content,String repo){
         entry(content,repo.isEmpty()?"Подключить репозиторий статей…":"Другой репозиторий…",()->connectDialog(repo));
     }
@@ -710,8 +737,8 @@ final class BookController implements CoreHost.Listener {
                 core.call("articleConnect",obj("repo",name.getText().toString(),"token",token.getText().toString()),(value,error)->{
                     if(content.getParent()==null||list==null){if(error!=null)notice(error,true);return;}
                     if(error!=null||value==null){a.caption.setText("Не подключено");note(content,error!=null?error:"Не удалось подключить");connectEntry(content,name.getText().toString());return;}
-                    a.caption.setText(value.optString("github"));
-                    articleEntries(content,value.optJSONArray("items"));connectEntry(content,value.optString("github"));
+                    // Connected: the same list as from the header button (the list just read is already kept).
+                    articles();
                 });
             }).setNegativeButton("Отмена",null).show();
     }
@@ -836,7 +863,20 @@ final class BookController implements CoreHost.Listener {
         }
     }
     void paragraphs() {
-        LinearLayout content=panel("Абзацы");JSONArray units=state.optJSONArray("units");
+        if(article){
+            // An article's paragraphs come only for this list: thousands of them would weigh on every edit.
+            LinearLayout content=panel("Абзацы");a.caption.setText("Читаю абзацы…");
+            core.call("articleUnits",obj(),(value,error)->{
+                if(content.getParent()==null||list==null)return;
+                if(error!=null||value==null){note(content,error!=null?error:"Абзацы не прочитаны");return;}
+                a.caption.setText("Выберите абзац");
+                paragraphEntries(content,value.optJSONArray("units"));
+            });
+            return;
+        }
+        paragraphEntries(panel("Абзацы"),state.optJSONArray("units"));
+    }
+    private void paragraphEntries(LinearLayout content,JSONArray units) {
         if(units==null)return;
         for(int i=0;i<units.length();i++){
             JSONObject unit=units.optJSONObject(i);

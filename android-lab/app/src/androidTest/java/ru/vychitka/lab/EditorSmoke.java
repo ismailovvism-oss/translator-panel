@@ -23,11 +23,12 @@ public class EditorSmoke extends Instrumentation {
     MainActivity a;
     int assertions;
     long downTime;
-    String suite, phase;
+    String suite, phase, file;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         suite=args!=null?args.getString("suite"):null; phase=args!=null?args.getString("phase"):null;
+        file=args!=null?args.getString("file"):null;
         start();
     }
 
@@ -38,6 +39,7 @@ public class EditorSmoke extends Instrumentation {
         if("notes".equals(suite)){new NotesSmoke(this).run();return;}
         if("sync".equals(suite)){new SyncSmoke(this).run();return;}
         if("article".equals(suite)){new ArticleSmoke(this).run();return;}
+        if("large".equals(suite)){new ArticleLarge(this).run();return;}
         Bundle result = new Bundle();
         try {
             getTargetContext().getSharedPreferences("editor-v1", 0).edit().clear().commit();

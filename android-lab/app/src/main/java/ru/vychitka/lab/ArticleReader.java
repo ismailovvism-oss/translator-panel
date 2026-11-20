@@ -23,7 +23,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -50,14 +54,30 @@ final class ArticleReader {
     private static final Pattern UNDER = Pattern.compile("<u>(.+?)</u>");
     private static final Pattern CODE = Pattern.compile("`([^`\\n]+)`");
 
+    /** An HTML comment (`<!-- из: … -->`, a service note of the author): not shown when reading. */
+    private static final Pattern COMMENT = Pattern.compile("<!--[\\s\\S]*?-->\\n?");
+    /** New paragraphs drawn per slice when a long article opens: the screen never stops for long. */
+    private static final int SLICE = 25;
+
     final MainActivity a;
     final BookController books;
     final ScrollView scroll;
     final LinearLayout column;
     /** Paragraphs by key, in the order of the article. */
     final Map<String, TextView> blocks = new LinkedHashMap<>();
+    /** Drawn paragraphs by their text: drawing again takes the unchanged ones as they are. */
+    private final Map<String, ArrayDeque<TextView>> drawn = new HashMap<>();
+    /** The same for footnotes: the ones on the page, and the ones to take while drawing. */
+    private final List<TextView> notesShown = new ArrayList<>();
+    private final Map<String, ArrayDeque<TextView>> notesDrawn = new HashMap<>();
     /** The version of the text shown, and the one being fetched. */
     int rev = -1, loading = -1;
+    /** Each drawing has its number; a newer one stops the slices of an older one. */
+    int pass;
+    /** Slices of a long article are still being added below. */
+    boolean filling;
+    /** Paragraph views made so far: a slice is this many new ones. */
+    private int created;
     String selected = "";
 
     ArticleReader(MainActivity activity, BookController controller) {
@@ -71,52 +91,182 @@ final class ArticleReader {
         scroll.setVisibility(View.GONE);
     }
 
-    /** Draws the article again; the place on screen is kept unless a jump was asked for. */
+    /** Looks have changed (font, size, theme): every paragraph is drawn anew. */
+    void forget() { drawn.clear(); notesDrawn.clear(); notesShown.clear(); blocks.clear(); column.removeAllViews(); selected = ""; }
+
+    /**
+     * Draws the article again; the place on screen is kept unless a jump was asked for.
+     * Unchanged paragraphs keep their views, so after a remark only the changed ones are drawn.
+     * A long article seen for the first time goes on the page in slices from the top; the page
+     * shows once the place to read is there.
+     */
     void build(JSONObject data, JSONObject remarks, String current, boolean jump) {
-        String anchor = top();
-        int offset = anchor != null && blocks.get(anchor) != null ? scroll.getScrollY() - blocks.get(anchor).getTop() : 0;
-        column.removeAllViews(); blocks.clear();
+        long began = android.os.SystemClock.uptimeMillis();
+        try { draw(data, remarks, current, jump); }
+        finally { buildMs = android.os.SystemClock.uptimeMillis() - began; }
+    }
+    /** How long the last drawing held the screen (without the layout after it); tests print it. */
+    long buildMs;
+    private void draw(JSONObject data, JSONObject remarks, String current, boolean jump) {
+        // The reading place: the first paragraph on screen and how far it is scrolled past.
+        TextView anchor = topView();
+        final int offset = anchor != null ? scroll.getScrollY() - anchor.getTop() : 0;
+        final String anchorKey = anchor != null ? (String) anchor.getTag() : null;
+        drawn.clear();
+        for (TextView view : blocks.values()) {
+            ArrayDeque<TextView> same = drawn.get(sig(view));
+            if (same == null) drawn.put(sig(view), same = new ArrayDeque<>());
+            same.add(view);
+        }
+        TextView picked = blocks.get(selected);
+        if (picked != null) picked.setBackground(null);
+        blocks.clear();
+        // Footnotes are kept the same way, by their text.
+        notesDrawn.clear();
+        for (TextView view : notesShown) {
+            ArrayDeque<TextView> same = notesDrawn.get(sig(view));
+            if (same == null) notesDrawn.put(sig(view), same = new ArrayDeque<>());
+            same.add(view);
+        }
+        notesShown.clear();
         scroll.setBackgroundColor(MainActivity.PAPER);
         rev = data.optInt("rev", -1); loading = -1;
-        JSONArray units = data.optJSONArray("units"), notes = data.optJSONArray("notes");
+        final JSONArray units = data.optJSONArray("units"), notes = data.optJSONArray("notes");
         JSONArray list = remarks != null ? remarks.optJSONArray("list") : null;
-        for (int i = 0; units != null && i < units.length(); i++) {
-            JSONObject unit = units.optJSONObject(i); String key = unit.optString("key");
-            TextView view = block(unit);
-            column.addView(view, new LinearLayout.LayoutParams(-1, -2)); blocks.put(key, view);
-            for (int k = 0; list != null && k < list.length(); k++)
-                if (key.equals(list.optJSONObject(k).optString("unit"))) inset(books.card(column, list.optJSONObject(k), key));
-        }
-        boolean general = false;
+        final Map<String, List<JSONObject>> cards = new HashMap<>();
+        final List<JSONObject> general = new ArrayList<>();
         for (int k = 0; list != null && k < list.length(); k++) {
-            if (!list.optJSONObject(k).optString("unit").isEmpty()) continue;
-            if (!general) { section("Общие замечания"); general = true; }
-            inset(books.card(column, list.optJSONObject(k), null));
+            JSONObject item = list.optJSONObject(k); String unit = item.optString("unit");
+            if (unit.isEmpty()) { general.add(item); continue; }
+            List<JSONObject> mine = cards.get(unit);
+            if (mine == null) cards.put(unit, mine = new ArrayList<>());
+            mine.add(item);
         }
-        if (notes != null && notes.length() > 0) section("Сноски");
-        for (int i = 0; notes != null && i < notes.length(); i++) column.addView(footnote(notes.optJSONObject(i)), new LinearLayout.LayoutParams(-1, -2));
-        if (blocks.isEmpty()) section("В статье пока нет текста");
+        final int count = units != null ? units.length() : 0;
+        int fresh = 0;
+        for (int i = 0; i < count; i++) if (!drawn.containsKey(sig(units.optJSONObject(i)))) fresh++;
+        final boolean slices = fresh > SLICE * 3;
+        // The paragraph to show: the picked one on a jump, otherwise the one that was on top.
+        final String place = jump || anchorKey == null ? current : null;
+        final int my = ++pass;
+        selected = "";
+        if (!slices) {
+            // All at once, and in place: views that stay are not taken off the page and put back
+            // (for thousands of paragraphs that alone stopped the screen for a second).
+            List<View> want = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                JSONObject unit = units.optJSONObject(i);
+                want.add(paragraph(unit));
+                List<JSONObject> mine = cards.get(unit.optString("key"));
+                if (mine != null) for (JSONObject item : mine) want.add(card(item, unit.optString("key")));
+            }
+            tail(want, general, notes);
+            place(want);
+            drawn.clear(); notesDrawn.clear(); filling = false;
+            select(current);
+            column.setVisibility(View.VISIBLE);
+            position(place, anchor, anchorKey, offset);
+            return;
+        }
+        column.removeAllViews();
+        column.setVisibility(View.INVISIBLE);
+        Runnable[] step = new Runnable[1];
+        final int[] at = {0};
+        step[0] = () -> {
+            if (my != pass) return;
+            for (int until = created + SLICE; at[0] < count && created < until; ) {
+                JSONObject unit = units.optJSONObject(at[0]++); String key = unit.optString("key");
+                column.addView(paragraph(unit));
+                List<JSONObject> mine = cards.get(key);
+                if (mine != null) for (JSONObject item : mine) column.addView(card(item, key));
+                if (key.equals(current)) select(current);
+            }
+            // Once the place to read is on the page, the page shows; the rest goes on below.
+            boolean placed = place != null ? blocks.containsKey(place) : anchor != null && anchor.getParent() != null || blocks.containsKey(anchorKey);
+            if (at[0] < count) {
+                filling = true;
+                if (column.getVisibility() != View.VISIBLE && placed) { column.setVisibility(View.VISIBLE); position(place, anchor, anchorKey, offset); }
+                scroll.post(step[0]);
+                return;
+            }
+            filling = false;
+            List<View> end = new ArrayList<>();
+            tail(end, general, notes);
+            for (View view : end) column.addView(view);
+            drawn.clear(); notesDrawn.clear();
+            select(current);
+            if (column.getVisibility() != View.VISIBLE) { column.setVisibility(View.VISIBLE); position(place, anchor, anchorKey, offset); }
+        };
+        step[0].run();
+    }
+    /** The view of one paragraph: the one already drawn for this text, or a new one. */
+    private TextView paragraph(JSONObject unit) {
+        String key = unit.optString("key");
+        ArrayDeque<TextView> same = drawn.get(sig(unit));
+        TextView view = same != null ? same.poll() : null;
+        if (view == null) view = block(unit);
+        view.setTag(key);
+        blocks.put(key, view);
+        return view;
+    }
+    /** A remark card, made apart from the page and put on it by the caller. */
+    private View card(JSONObject item, String key) {
+        LinearLayout holder = new LinearLayout(a);
+        View card = books.card(holder, item, key);
+        holder.removeView(card);
+        inset(card);
+        return card;
+    }
+    /** What follows the text: general remarks, footnotes, room under the last paragraph. */
+    private void tail(List<View> out, List<JSONObject> general, JSONArray notes) {
+        if (!general.isEmpty()) out.add(section("Общие замечания"));
+        for (JSONObject item : general) out.add(card(item, null));
+        if (notes != null && notes.length() > 0) out.add(section("Сноски"));
+        for (int i = 0; notes != null && i < notes.length(); i++) out.add(footnote(notes.optJSONObject(i)));
+        if (blocks.isEmpty()) out.add(section("В статье пока нет текста"));
         // Room to bring the last paragraphs above the remark field and the keyboard.
-        column.addView(new View(a), new LinearLayout.LayoutParams(-1, a.dp(160)));
-        selected = ""; select(current);
-        final String keep = anchor; final int by = offset;
+        View room = new View(a);
+        room.setLayoutParams(new LinearLayout.LayoutParams(-1, a.dp(160)));
+        out.add(room);
+    }
+    /** Makes the page hold exactly these views in this order, touching only what changed. */
+    private void place(List<View> want) {
+        java.util.Set<View> keep = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        keep.addAll(want);
+        for (int i = column.getChildCount() - 1; i >= 0; i--) if (!keep.contains(column.getChildAt(i))) column.removeViewAt(i);
+        for (int i = 0; i < want.size(); i++) {
+            View view = want.get(i);
+            if (i < column.getChildCount() && column.getChildAt(i) == view) continue;
+            if (view.getParent() != null) ((android.view.ViewGroup) view.getParent()).removeView(view);
+            column.addView(view, i);
+        }
+        while (column.getChildCount() > want.size()) column.removeViewAt(column.getChildCount() - 1);
+    }
+    /** Brings back the reading place after the page was drawn (after its layout). */
+    private void position(String place, TextView anchor, String anchorKey, int offset) {
         scroll.post(() -> {
-            if (jump || keep == null || blocks.get(keep) == null) show(current, true);
-            else scroll.scrollTo(0, Math.max(0, blocks.get(keep).getTop() + by));
+            if (place != null) { show(place, true); return; }
+            TextView view = anchor != null && anchor.getParent() == column ? anchor : blocks.get(anchorKey);
+            if (view != null) scroll.scrollTo(0, Math.max(0, view.getTop() + offset));
         });
     }
+    // The look of a paragraph follows from its text alone (a heading is a heading by its «#»), so the
+    // text itself is the key: no copy of thousands of paragraphs is made on every drawing.
+    private static String sig(JSONObject unit) { return unit.optString("text"); }
+    private static String sig(TextView view) { return (String) view.getTag(R.id.reader_sig); }
 
     /** The first paragraph that is still on screen: the reading place. */
-    String top() {
+    String top() { TextView view = topView(); return view != null ? (String) view.getTag() : null; }
+    private TextView topView() {
         int y = scroll.getScrollY();
-        for (Map.Entry<String, TextView> entry : blocks.entrySet()) if (entry.getValue().getBottom() > y) return entry.getKey();
+        for (TextView view : blocks.values()) if (view.getVisibility() == View.VISIBLE && view.getBottom() > y) return view;
         return null;
     }
     /** Marks the paragraph the buttons below act on. */
     void select(String key) {
         if (key == null || key.equals(selected)) return;
         TextView before = blocks.get(selected), now = blocks.get(key);
-        if (before != null) before.setBackgroundColor(0);
+        if (before != null) before.setBackground(null);
         if (now != null) now.setBackgroundColor(MainActivity.SELECTED);
         selected = key;
     }
@@ -139,11 +289,16 @@ final class ArticleReader {
 
     @SuppressLint("ClickableViewAccessibility") // The tap is also the accessible click below; selection needs the touches.
     private TextView block(JSONObject unit) {
-        String key = unit.optString("key"), raw = unit.optString("text");
+        String raw = unit.optString("text");
         int head = unit.optInt("head");
         TextView view = new TextView(a);
+        created++;
+        view.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        view.setTag(R.id.reader_sig, sig(unit));
         boolean plain = FENCE.matcher(raw).find() || TABLE.matcher(raw).find();
-        CharSequence text = plain ? raw : render(raw, head, unit.optBoolean("item"));
+        CharSequence text = plain ? raw : render(COMMENT.matcher(raw).replaceAll(""), head, unit.optBoolean("item"));
+        // Only a service comment: the paragraph stays in the article (and in editing), not on the page.
+        if (!plain && text.toString().trim().isEmpty() && raw.contains("<!--")) view.setVisibility(View.GONE);
         boolean arabic = arabicFirst(text);
         view.setText(text);
         view.setTextIsSelectable(true);
@@ -156,11 +311,12 @@ final class ArticleReader {
         view.setHighlightColor((MainActivity.ACCENT & 0x00ffffff) | 0x55000000);
         view.setPadding(a.dp(18), a.dp(head > 0 ? 14 : 5), a.dp(18), a.dp(5));
         view.setContentDescription(null);
+        // The key is read at the moment of the tap: a kept view may stand at another place now.
         GestureDetector taps = new GestureDetector(a, new GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onSingleTapUp(MotionEvent event) { books.readerTap(key); return false; }
+            @Override public boolean onSingleTapUp(MotionEvent event) { books.readerTap((String) view.getTag()); return false; }
         });
         view.setOnTouchListener((v, event) -> { taps.onTouchEvent(event); return false; });
-        view.setOnClickListener(v -> books.readerTap(key));
+        view.setOnClickListener(v -> books.readerTap((String) view.getTag()));
         view.setCustomSelectionActionModeCallback(new ActionMode.Callback() {
             @Override public boolean onCreateActionMode(ActionMode mode, Menu menu) { menu.add(Menu.NONE, R.id.remark_action, 0, "✎ Замечание"); return true; }
             @Override public boolean onPrepareActionMode(ActionMode mode, Menu menu) { return false; }
@@ -169,23 +325,30 @@ final class ArticleReader {
                 int from = view.getSelectionStart(), to = view.getSelectionEnd();
                 String words = from >= 0 && to > from ? view.getText().subSequence(from, to).toString() : "";
                 mode.finish();
-                books.readerWords(key, words);
+                books.readerWords((String) view.getTag(), words);
                 return true;
             }
             @Override public void onDestroyActionMode(ActionMode mode) { }
         });
         return view;
     }
-    private void section(String name) {
+    private TextView section(String name) {
         TextView label = a.label(name, 13, MainActivity.MUTED);
         label.setPadding(a.dp(18), a.dp(22), a.dp(18), a.dp(6));
-        column.addView(label, new LinearLayout.LayoutParams(-1, -2));
+        label.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        return label;
     }
     private TextView footnote(JSONObject note) {
-        String id = note.optString("id");
+        String id = note.optString("id"), sig = id + "\n" + note.optString("text");
+        ArrayDeque<TextView> same = notesDrawn.get(sig);
+        TextView kept = same != null ? same.poll() : null;
+        if (kept != null) { notesShown.add(kept); return kept; }
         SpannableStringBuilder text = new SpannableStringBuilder(id + "  " + note.optString("text"));
         text.setSpan(new ForegroundColorSpan(MainActivity.ACCENT), 0, id.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         TextView view = new TextView(a);
+        view.setTag(R.id.reader_sig, sig);
+        notesShown.add(view);
+        view.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         view.setText(text);
         view.setTextSize(a.ruSize * 0.85f);
         view.setTextColor(MainActivity.PALETTE[a.ruColor]);
