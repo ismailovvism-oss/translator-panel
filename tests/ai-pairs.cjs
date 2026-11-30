@@ -14,6 +14,10 @@ const reply={summary:'Просмотрите предложенные пары.'
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));
+  // Автосохранение выключено, как в остальных тестах: тест сам решает, когда сохранять
+  // (saveAll). Иначе на загруженной машине оно срабатывало через 1,5 с после «Принять»
+  // раньше проверки «ничего не записано».
+  await page.addInitScript(()=>localStorage.setItem('vychitka-autosync','off'));
   let content=JSON.stringify(reply),hold=null;
   await page.route('https://openrouter.ai/api/v1/chat/completions',async route=>{
    requests.push(route.request().postDataJSON());const result=content;
