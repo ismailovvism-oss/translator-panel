@@ -30,7 +30,7 @@ const ru='# Русский заголовок\n\nПервое предложен
     await page.evaluate(({role,needle})=>{const ed=alignmentSlot(role).editor,pos=typeof needle==='number'?needle:ed.value.indexOf(needle);ed.setSelectionRange(pos,pos);ed.dispatchEvent(new MouseEvent('click',{bubbles:true}));},{role,needle});
    }
   }
-  async function split(){await page.locator('#focusWorkMenu > summary').click();await page.locator('#focusSplitPair').click();}
+  async function split(){await page.locator('#normalSplit').click();}
   await fixture();
   await page.evaluate(()=>{
    for(const entry of reviewCatalogue().entries)reviewSet(workPair(entry),true);
@@ -65,7 +65,7 @@ const ru='# Русский заголовок\n\nПервое предложен
   // Chromium has a document-wide undo stack: a later edit in another field
   // must never be overwritten or mistaken for either half of the split.
   await page.evaluate(()=>{const t=document.createElement('textarea');t.id='otherField';t.value='Вопрос';document.body.append(t);t.focus();t.setSelectionRange(t.value.length,t.value.length);document.execCommand('insertText',false,' дополнен');alignmentSlot('translation').editor.focus();});
-  await page.locator('#focusWorkMenu > summary').click();await page.locator('#focusUndoSplit').click();
+  await page.locator('#normalUndoSplit').click();
   assert.deepEqual(await texts(),twice);assert.equal(await page.locator('#otherField').inputValue(),'Вопрос дополнен');
   await page.locator('[data-role=translation] .editor').focus();await page.keyboard.press('Control+z');
   assert.deepEqual(await texts(),twice);assert.equal(await page.locator('#otherField').inputValue(),'Вопрос');
@@ -99,7 +99,7 @@ const ru='# Русский заголовок\n\nПервое предложен
   const strip=t=>t.replace(/^<!-- (?:s\d+[a-z]?|vychitka-reviewed[^\n]*) -->\n/gm,'').replace(/\s+/gu,'');
   const anchoredSplit=await texts();assert.equal(strip(anchoredSplit[0]),strip(source));assert.equal(strip(anchoredSplit[1]),strip(translation));
   await page.evaluate(()=>{notebook.data.notes.find(n=>n.id==='own').text='Дополненный вопрос';});
-  await page.locator('#focusWorkMenu > summary').click();await page.locator('#focusUndoSplit').click();
+  await page.locator('#normalUndoSplit').click();
   assert.deepEqual(await texts(),anchoredBefore);
   assert.equal(await page.evaluate(()=>workPairNote(workPair()).text),'Дополненный вопрос');
   assert.equal((await pairs())[0].reviewed,true);
@@ -115,7 +115,7 @@ const ru='# Русский заголовок\n\nПервое предложен
   list=await pairs();assert.deepEqual(list.map(x=>x.p.id),['s002','s003']);
   assert.deepEqual(await page.evaluate(()=>alignmentGroup('source','s003')),{from:1,to:2});
   assert.match((await texts())[0],/s003a/);assert.match((await texts())[0],/s003b/);
-  if(process.env.SPLIT_SCREENSHOT_DIR){await page.locator('#focusWorkMenu > summary').click();await page.screenshot({path:path.join(process.env.SPLIT_SCREENSHOT_DIR,'split-pair-menu.png')});}
+  if(process.env.SPLIT_SCREENSHOT_DIR){await page.screenshot({path:path.join(process.env.SPLIT_SCREENSHOT_DIR,'split-pair-menu.png')});}
   assert.deepEqual(errors,[]);
   console.log('PASS: paired split via retained carets; ordinal + N:M anchors; headings/Arabic integrity; no partial edits; review/question migration; compound undo/redo + typing + repeated splits; explicit save/reopen; unchanged editors.');
  }finally{await browser.close();}

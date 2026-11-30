@@ -97,7 +97,46 @@ try{
  sync('once','--quiet','600');assert.equal(status().state,'waiting');
  sync('once','--quiet','0');
 
+ // Persistent paragraph notes sync on their own, with the same quiet period and exact allowlist.
+ const notesFile='vychitka-notes.json';
+ const notes=text=>JSON.stringify({format:'vychitka-notes',version:1,notes:[{id:'note-1',text,requiresResolution:true,resolved:false}]},null,2)+'\n';
+ const localNotes=notes('Проверить: التَّوْحِيدُ أَصْلٌ.');
+ const ignoredJson=['vychitka-settings.json','vychitka-notes.json.crswap','vychitka-notes.backup.json','source/vychitka-notes.json'];
+ const trBeforeNotes=read(computer,tr);
+ for(const file of ignoredJson)write(computer,file,'{"test":"не отправлять"}\n');
+ write(computer,notesFile,localNotes);
+ sync('once','--quiet','600');
+ assert.equal(status().state,'waiting');assert.equal(status().pending,1);
+ assert.equal(git(computer,'ls-tree','--name-only','origin/main','--',notesFile),'');
+ sync('once','--quiet','0');
+ assert.equal(status().state,'ok');assert.equal(onGitHub(notesFile),localNotes);
+ assert.equal(git(computer,'show','--pretty=format:','--name-only','HEAD').trim(),notesFile);
+ for(const file of ignoredJson){
+  assert.equal(git(computer,'ls-tree','--name-only','origin/main','--',file),'',file+' must stay local');
+  assert.equal(read(computer,file),'{"test":"не отправлять"}\n');
+ }
+ const updatedNotes=notes('Уточнение с компьютера: التَّوْحِيدُ أَصْلٌ.');
+ write(computer,notesFile,updatedNotes);sync('once','--quiet','0');
+ assert.equal(onGitHub(notesFile),updatedNotes);
+ const remoteNotes=notes('Ответ с другого устройства: التَّوْحِيدُ أَصْلٌ.');
+ phonePush(notesFile,remoteNotes);sync('once','--force');
+ assert.equal(read(computer,notesFile),remoteNotes);assert.equal(status().state,'ok');
+ assert.equal(read(computer,tr),trBeforeNotes);
+ // A deliberate deletion is sent too, rather than resurrecting the previous file.
+ fs.rmSync(path.join(computer,notesFile));sync('once','--quiet','0');
+ git(phone,'pull','--quiet','--ff-only');assert.equal(fs.existsSync(path.join(phone,notesFile)),false);
+ assert.equal(status().state,'ok');
+ // Conflicting note edits stay separate and byte-identical; JSON never receives merge markers.
+ write(computer,notesFile,localNotes);sync('once','--quiet','0');
+ phonePush(notesFile,remoteNotes);write(computer,notesFile,updatedNotes);
+ sync('once','--quiet','0');
+ assert.equal(status().state,'conflict');assert.deepEqual(status().files,[notesFile]);
+ assert.equal(read(computer,notesFile),updatedNotes);assert.equal(onGitHub(notesFile),remoteNotes);
+ assert.equal(JSON.parse(read(computer,notesFile)).notes[0].text,JSON.parse(updatedNotes).notes[0].text);
+ sync('once','--quiet','0');assert.equal(status().state,'conflict');
+ assert.equal(read(computer,notesFile),updatedNotes);
+
  // Arabic diacritics and the YAML frontmatter survive every step byte for byte.
  assert.equal(onGitHub('source/01.md'),ar);assert.ok(onGitHub(tr).startsWith(fm));
- console.log('PASS: quiet-period commit + push, phone → folder pull, clean merge of different paragraphs, same-paragraph conflict kept apart without markers, session merge and resolution, dirty session files untouched, temp files ignored, other branch and pause, Arabic + frontmatter intact.');
+ console.log('PASS: quiet-period commit + push, phone → folder pull, clean merge of different paragraphs, same-paragraph conflict kept apart without markers, session merge and resolution, dirty session files untouched, temp files ignored, other branch and pause, notes-only create/update/pull/delete and conflicts, exact JSON allowlist, Arabic + frontmatter intact.');
 }finally{fs.rmSync(tmp,{recursive:true,force:true});}

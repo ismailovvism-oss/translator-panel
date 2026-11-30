@@ -28,7 +28,19 @@ final class UpgradeSmoke {
         Bundle result=new Bundle();
         try{
             open();
-            if("before".equals(phase)){
+            if("notes-before".equals(phase)){
+                h.call("question",new JSONObject());
+                h.js("(()=>{notebook.data.notes=[{id:'upgrade-note',pair:workPair(),text:'Заметка из 0.5',resolved:false}];notebook.data.questionAnswers={'note:upgrade-note':{text:'Ответ из 0.5',model:'fixture'}};notebookPersist();})()");
+                t.main(()->t.a.prefs.edit().putInt("ruSize",23).commit());
+                t.check(h.js("notebook.data.notes[0].id").equals("\"upgrade-note\""),"Old note stored locally");
+                SystemClock.sleep(3000);
+            }else if("notes-after".equals(phase)){
+                t.check(t.a.prefs.getInt("ruSize",0)==23,"Settings survived update");
+                t.check(h.js("notebook.data.notes.some(n=>n.id==='upgrade-note'&&n.text==='Заметка из 0.5')").equals("true"),"Legacy note ID and text survived");
+                t.check(h.js("notebook.data.questionAnswers['note:upgrade-note'].text").equals("\"Ответ из 0.5\""),"Legacy answer survived");
+                h.call("autosave",new JSONObject());
+                t.check(h.js("JSON.parse(testGitHub.files['vychitka-notes.json'].text).notes.some(n=>n.id==='upgrade-note')").equals("true"),"Legacy note migrated to common file");
+            }else if("before".equals(phase)){
                 h.apply(h.call("review",BookController.obj("reviewed",true)));
                 t.check(t.a.books.current.getBoolean("reviewed"),"Old version shows its own review");
                 t.check(h.js("testGitHub.files['translation/01.md'].text.includes('vychitka-reviewed')").equals("false"),"Old version keeps the review out of the book");

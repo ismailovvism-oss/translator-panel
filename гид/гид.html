@@ -1,0 +1,1618 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Гид по «Вычитке»</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Geologica:wght@500..800&family=Golos+Text:wght@400..700&family=Noto+Serif:wght@400;600&family=Noto+Sans+Symbols+2&display=swap">
+<style>
+/* Раскладка: сверху разделы гида; под ними макет (окно «Вычитки», телефон или схема), нужное место
+   обведено «прожектором»; под макетом — «Назад / Далее» и подпись шага; ниже — все шаги и шпаргалка.
+   Окно нарисовано цветами самой «Вычитки» (vychitka.html, :root), телефон — темами приложения
+   (android-lab MainActivity, THEMES), значки «Панели» — из railIconPaths окна. */
+:root {
+  /* страница гида */
+  --desk: #e9e2d3;
+  --paper: #fffdf8;
+  --ink: #23211c;
+  --ink-2: #66605a;
+  --line: #d9d0bf;
+  --chip: #f2ecdf;
+  --go: #6b4f2b;
+  --go-ink: #fffdf8;
+  --spot: #e07524;
+  --dim: rgba(35, 27, 15, 0.38);
+  --frame-line: #cdc3ae;
+  --shadow: rgba(60, 45, 22, 0.28);
+  --stage: #ddd5c4;
+  /* окно «Вычитки»: её собственные цвета (у окна одна светлая тема) */
+  --v-bg: #f4f1ea;
+  --v-panel: #fffdf8;
+  --v-ink: #23211c;
+  --v-soft: #6b665c;
+  --v-faint: #a39d90;
+  --v-line: #ddd6c8;
+  --v-line2: #ece6d8;
+  --v-accent: #6b4f2b;
+  --v-sel: #efe7d4;
+  --v-mark: #fff1a8;
+  --v-mark-edge: #e9d36b;
+  --v-note: rgba(195, 155, 43, 0.26);
+  --st-todo: #9aa0a6;
+  --st-draft: #c98a1e;
+  --st-review: #2f6fb0;
+  --st-verified: #3f8f54;
+  --v-unsaved: #8e52b4;
+  --rv-ink: #28613a;
+  --rv-bg: #edf4eb;
+  --rv-line: #6b9875;
+  --f-display: 'Geologica', 'Golos Text', system-ui, sans-serif;
+  --f-body: 'Golos Text', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --f-win: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Symbols 2', sans-serif;
+  --f-serif: 'Noto Serif', 'PT Serif', Georgia, serif;
+  --f-ar: 'Amiri', 'Noto Naskh Arabic', 'Scheherazade New', serif;
+  --f-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --desk: #121110; --paper: #1d1b18; --ink: #ece6da; --ink-2: #a79f91; --line: #34302a; --chip: #2a2722;
+    --go: #d6b67a; --go-ink: #1a1408; --spot: #f08a3c; --dim: rgba(0, 0, 0, 0.58); --frame-line: #3a352d;
+    --shadow: rgba(0, 0, 0, 0.6); --stage: #26231f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --desk: #121110; --paper: #1d1b18; --ink: #ece6da; --ink-2: #a79f91; --line: #34302a; --chip: #2a2722;
+  --go: #d6b67a; --go-ink: #1a1408; --spot: #f08a3c; --dim: rgba(0, 0, 0, 0.58); --frame-line: #3a352d;
+  --shadow: rgba(0, 0, 0, 0.6); --stage: #26231f;
+  color-scheme: dark;
+}
+
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--desk); color: var(--ink); font: 16px/1.55 var(--f-body); }
+.g-page {
+  max-width: 1260px; margin-inline: auto; padding-block: 18px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 14px;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+svg.i { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ── шапка страницы ── */
+.g-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; }
+.g-top h1 { flex: none; margin: 0; font: 700 clamp(1.45rem, 1.1rem + 1.3vw, 1.9rem)/1.12 var(--f-display); }
+.g-lede { flex: 1 1 380px; margin: 0; max-width: 80ch; color: var(--ink-2); font-size: 0.88rem; line-height: 1.45; }
+
+/* ── разделы ── */
+.g-ch { display: flex; flex-wrap: wrap; gap: 6px; }
+.g-ch button {
+  flex: none; display: flex; align-items: center; gap: 7px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 4px 12px 4px 5px; font-size: 0.83rem; white-space: nowrap;
+}
+.g-ch button b { display: grid; place-items: center; min-width: 1.6em; height: 1.6em; border-radius: 999px; background: var(--chip); font: 600 0.76rem var(--f-display); padding: 0 0.3em; }
+.g-ch button:hover { border-color: var(--go); }
+.g-ch button[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.g-ch button[aria-current="true"] b { background: var(--spot); color: #1c1407; }
+.g-ch .g-ch-cheat { border-style: dashed; padding-inline-start: 13px; }
+
+/* ── макет ── */
+.g-tour { display: flex; flex-direction: column; gap: 12px; }
+.g-mini { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--ink-2); margin-bottom: 6px; }
+.g-mini button { border: 1px solid var(--line); background: var(--paper); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.g-mini button.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.g-mini span { margin-inline-start: 4px; }
+.g-frame {
+  border: 1px solid var(--frame-line); border-radius: 12px; background: var(--v-bg);
+  box-shadow: 0 22px 44px -22px var(--shadow), 0 2px 5px -1px var(--shadow);
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+}
+.g-wrap { position: relative; min-width: 1080px; height: clamp(510px, 66vh, 660px); display: flex; flex-direction: column; overflow: hidden; }
+.g-wrap.is-dg, .g-wrap.is-ph { min-width: 0; height: auto; }
+.g-wrap.is-dg { min-height: clamp(400px, 52vh, 560px); background: var(--paper); }
+.g-wrap.is-ph { background: var(--stage); }
+.g-tbar { flex: none; height: 28px; display: flex; align-items: center; justify-content: center; gap: 6px; background: #e8e2d6; border-bottom: 1px solid var(--v-line); font: 12px var(--f-win); color: var(--v-soft); position: relative; }
+.g-tbar i { position: absolute; top: 9px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--v-soft); opacity: 0.55; }
+.g-tbar i:nth-of-type(1) { inset-inline-end: 12px; } .g-tbar i:nth-of-type(2) { inset-inline-end: 30px; } .g-tbar i:nth-of-type(3) { inset-inline-end: 48px; }
+.g-spot, .g-ring {
+  position: absolute; z-index: 60; pointer-events: none; border-radius: 9px; opacity: 0;
+  box-shadow: 0 0 0 2.5px var(--spot), 0 0 0 6px color-mix(in srgb, var(--spot) 30%, transparent);
+  transition: left 0.42s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.42s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.42s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.42s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s;
+}
+.g-spot.on, .g-ring { opacity: 1; }
+.g-spot.on.dim { box-shadow: 0 0 0 2.5px var(--spot), 0 0 0 6px color-mix(in srgb, var(--spot) 30%, transparent), 0 0 0 4000px var(--dim); }
+@media (prefers-reduced-motion: reduce) { .g-spot, .g-ring { transition: none; } }
+
+/* ── под макетом: слева «Назад / Далее» и название шага, справа — что нажать ── */
+.g-below { background: var(--paper); border-radius: 14px; padding: 16px 22px 20px; display: grid; grid-template-columns: minmax(0, 290px) minmax(0, 1fr); grid-template-areas: "nav text" "head text"; grid-template-rows: auto 1fr; gap: 14px 30px; align-items: start; }
+.g-nav { grid-area: nav; display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+.g-where { grid-column: 1 / -1; font-size: 0.78rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.g-btn { cursor: pointer; border: 1px solid var(--line); background: var(--paper); border-radius: 10px; padding: 9px 14px; font: 600 0.95rem var(--f-body); white-space: nowrap; }
+.g-btn:hover:not(:disabled) { border-color: var(--go); }
+.g-btn:disabled { opacity: 0.4; cursor: default; }
+.g-btn-go { background: var(--go); border-color: var(--go); color: var(--go-ink); }
+.g-dots { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; }
+.g-dots button { width: 22px; height: 8px; padding: 0; border: none; border-radius: 999px; background: var(--line); cursor: pointer; }
+.g-dots button[aria-current="true"] { background: var(--spot); width: 34px; }
+.g-cap-head { grid-area: head; min-width: 0; }
+.g-cap-head h2 { margin: 0; font: 650 1.4rem/1.18 var(--f-display); text-wrap: balance; }
+.g-cap-x { grid-area: text; min-width: 0; max-width: 78ch; }
+.g-cap-x > p { margin: 0 0 10px; }
+.g-do { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--line); }
+.g-do li { display: grid; grid-template-columns: minmax(0, 5fr) 1.4em minmax(0, 6fr); align-items: baseline; gap: 4px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.g-do li::before { content: '→'; grid-column: 2; grid-row: 1; color: var(--go); font-weight: 700; }
+.g-do .a { grid-column: 1; grid-row: 1; font-weight: 600; min-width: 0; }
+.g-do .r { grid-column: 3; grid-row: 1; min-width: 0; }
+.g-tip { margin: 10px 0 0 !important; font-size: 0.9rem; color: var(--ink-2); }
+b.ic { font: 600 0.9em/1.3 var(--f-win); background: var(--chip); border: 1px solid var(--line); border-radius: 6px; padding: 0 0.36em; white-space: nowrap; display: inline-flex; align-items: center; gap: 0.25em; vertical-align: baseline; }
+b.ic svg.i { width: 1.15em; height: 1.15em; }
+b.ic.ar { font: 400 1.15em/1.5 var(--f-ar); letter-spacing: normal; padding: 0 0.4em; }
+b.ic.code { font: 500 0.82em/1.4 var(--f-mono); white-space: normal; overflow-wrap: anywhere; }
+kbd { font: 600 0.82em/1.3 var(--f-mono); background: var(--paper); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 0.4em; white-space: nowrap; display: inline-block; }
+.g-below kbd { background: var(--desk); }
+
+/* ── все шаги и шпаргалка ── */
+.g-sec { background: var(--paper); border-radius: 14px; padding: 20px 22px 22px; margin-top: 10px; }
+.g-sec > h2 { margin: 0 0 4px; font: 650 1.3rem/1.2 var(--f-display); }
+.g-sec > p { margin: 0 0 14px; color: var(--ink-2); font-size: 0.93rem; max-width: 70ch; }
+.g-all { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 18px 24px; }
+.g-all h3 { margin: 0 0 4px; font: 600 0.95rem/1.3 var(--f-display); display: flex; gap: 8px; align-items: baseline; }
+.g-all h3 b { color: var(--ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.g-all ol { margin: 0; padding: 0; list-style: none; }
+.g-all li button { width: 100%; text-align: start; border: none; background: none; padding: 3px 6px; margin-inline-start: -6px; border-radius: 6px; cursor: pointer; font-size: 0.9rem; color: var(--ink-2); }
+.g-all li button:hover { background: var(--chip); color: var(--ink); }
+.g-all li button[aria-current="true"] { background: var(--chip); color: var(--ink); font-weight: 600; }
+.g-cheat-q { width: min(100%, 420px); border: 1px solid var(--line); background: var(--desk); color: var(--ink); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 0.95rem; margin-bottom: 12px; }
+.g-tablewrap { overflow-x: auto; }
+.g-cheat { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+.g-cheat th, .g-cheat td { text-align: start; vertical-align: baseline; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); }
+.g-cheat thead th { font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); font-weight: 600; }
+.g-cheat tbody th[colspan] { padding-top: 18px; font: 600 1rem var(--f-display); border-bottom: 2px solid var(--ink); }
+.g-cheat td:first-child { width: 36%; min-width: 150px; }
+.g-cheat td:first-child b.ic, .g-cheat td:first-child kbd { margin: 1px 0; }
+.g-none { color: var(--ink-2); padding: 12px 0; }
+.g-foot { font-size: 0.82rem; color: var(--ink-2); margin: 6px 2px 0; max-width: 84ch; }
+
+/* ════════ схемы: как ходят правки, что лежит в папке ════════ */
+.dg { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 26px 28px; color: var(--ink); font: 14px/1.45 var(--f-body); }
+.dg-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(90px, auto) minmax(0, 1fr) minmax(90px, auto) minmax(0, 1fr); gap: 12px; align-items: center; }
+.dg-h { font: 650 15px/1.3 var(--f-display); margin-bottom: 8px; }
+.dg-box { border: 1px solid var(--line); background: var(--desk); border-radius: 12px; padding: 12px 14px; }
+.dg-box.main { border: 2px solid var(--go); }
+.dg-box small { display: block; color: var(--ink-2); margin-bottom: 6px; font-size: 12.5px; }
+.dg-box ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.dg-box li { overflow-wrap: anywhere; }
+.dg-box li code { font: 12px var(--f-mono); }
+.dg-arrow { display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--ink-2); font-size: 12px; text-align: center; max-width: 130px; justify-self: center; }
+.dg-arrow i { font-style: normal; font-size: 24px; line-height: 1; color: var(--go); }
+.dg-arrow.on i, .dg-arrow.on { color: var(--spot); }
+.dg-foot { margin: 0; color: var(--ink-2); font-size: 13px; text-align: center; }
+.dg-files { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); gap: 22px; align-items: start; }
+.dg-tree { margin: 0; padding: 12px 14px; list-style: none; font: 13.5px/1.75 var(--f-win); border: 1px solid var(--line); border-radius: 12px; background: var(--desk); }
+.dg-tree li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dg-tree .l2 { padding-inline-start: 1.3em; } .dg-tree .l3 { padding-inline-start: 2.6em; }
+.dg-tree em { font-style: normal; color: var(--ink-2); font-size: 12px; margin-inline-start: 6px; }
+.dg-file { margin: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--desk); overflow: hidden; }
+.dg-file h4 { margin: 0; padding: 7px 12px; font: 600 12.5px var(--f-mono); border-bottom: 1px solid var(--line); color: var(--ink-2); }
+.dg-file pre { margin: 0; padding: 10px 12px; font: 12.5px/1.6 var(--f-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dg-file pre span { display: block; border-radius: 4px; }
+.dg-file .svc { color: #7d5a1a; background: color-mix(in srgb, var(--spot) 14%, transparent); }
+.dg-file .meta { color: var(--ink-2); }
+.dg-cmds { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.dg-cmds code { font: 13px var(--f-mono); background: var(--chip); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+
+/* ════════ макет окна «Вычитки» ════════ */
+.vy { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--v-bg); color: var(--v-ink); font: 13px/1.4 var(--f-win); cursor: default; text-align: start; }
+.vb { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; padding: 0 10px; border: 1px solid var(--v-line); border-radius: 7px; background: var(--v-panel); color: var(--v-ink); font: 13px var(--f-win); white-space: nowrap; flex: none; }
+.vb.ico { width: 32px; padding: 0; }
+.vb.sm { height: 27px; padding: 0 8px; font-size: 12.5px; border-radius: 6px; }
+.vb.sm.ico { width: 28px; padding: 0; }
+.vb.on { background: var(--v-sel); border-color: #b9a985; }
+.vb.ok { background: var(--rv-bg); border-color: var(--rv-line); color: var(--rv-ink); font-weight: 600; }
+.vb.dark { background: var(--v-accent); border-color: var(--v-accent); color: #fffdf8; }
+.vb.off { opacity: 0.42; }
+.vb.flat { border-color: transparent; background: transparent; }
+.vb i.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--st-todo); display: inline-block; }
+.vy-top { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 10px; background: var(--v-panel); border-bottom: 1px solid var(--v-line); }
+.vy-top .t { font-weight: 600; margin-inline: 2px 6px; }
+.vy-top .hint { color: var(--v-soft); font-size: 12.5px; white-space: nowrap; }
+.vy-root { color: var(--v-soft); white-space: nowrap; margin-inline-start: 4px; }
+.sp { flex: 1; min-width: 0; }
+.vy-dirty { color: var(--v-unsaved); font-size: 16px; line-height: 1; padding: 2px 2px; }
+.vy-sync { font-size: 12px; color: var(--v-soft); white-space: nowrap; margin-inline: 2px; }
+.vy-sync.warn { color: #965620; } .vy-sync.bad { color: #a33a2a; font-weight: 600; }
+.vy-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); }
+.vy-body.rail { grid-template-columns: 236px minmax(0, 1fr) 272px; }
+.vy-body.no-side { grid-template-columns: minmax(0, 1fr); }
+.vy-body.no-side.rail { grid-template-columns: minmax(0, 1fr) 272px; }
+/* список разделов */
+.vy-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--v-bg); border-inline-end: 5px solid #e6dfd1; overflow: hidden; }
+.vy-filter { flex: none; margin: 10px 10px 8px; height: 32px; border: 1px solid var(--v-line); border-radius: 7px; background: var(--v-panel); color: var(--v-faint); display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.vy-sprog { flex: none; padding: 0 10px; }
+.vy-sprog .row { display: flex; justify-content: space-between; font-size: 12px; } .vy-sprog .row span { color: var(--v-faint); }
+.vy-bar { margin-top: 5px; height: 7px; border-radius: 4px; background: var(--v-line2); display: flex; overflow: hidden; }
+.vy-bar i { display: block; height: 100%; }
+.vy-stat { flex: none; padding: 6px 10px 8px; font-size: 11.5px; color: var(--v-soft); }
+.vy-items { flex: 1; min-height: 0; list-style: none; margin: 0; padding: 0 6px 8px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+.vy-it { position: relative; padding: 6px 30px 6px 26px; border: 1px solid transparent; border-radius: 8px; }
+.vy-it.cur { background: var(--v-panel); border-color: var(--v-line); }
+.vy-it i { position: absolute; inset-inline-start: 10px; top: 11px; width: 8px; height: 8px; border-radius: 50%; background: var(--st-todo); }
+.vy-it i.draft { background: var(--st-draft); } .vy-it i.review { background: var(--st-review); } .vy-it i.verified { background: var(--st-verified); }
+.vy-it i.none { background: transparent; border: 1px dashed var(--v-faint); }
+.vy-it small { display: block; color: var(--v-faint); font-size: 11px; }
+.vy-it span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vy-it.none span { font-style: italic; color: var(--v-soft); }
+.vy-it b { position: absolute; inset-inline-end: 6px; top: 3px; color: var(--v-soft); font-weight: 700; letter-spacing: 1px; padding: 0 4px; border-radius: 5px; }
+/* середина */
+.vy-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--v-panel); }
+.vy-head { flex: none; display: flex; align-items: center; gap: 7px; padding: 7px 12px; border-bottom: 1px solid var(--v-line2); }
+.vy-head h3 { margin: 0; font: 500 16px var(--f-win); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vy-head .lab { color: var(--v-faint); font-size: 12px; margin-inline-end: 4px; }
+.vy-secprog { flex: none; padding: 5px 12px 6px; font-size: 12px; color: var(--v-soft); border-bottom: 3px solid var(--v-line2); display: flex; gap: 6px; align-items: baseline; }
+.vy-secprog a { color: var(--rv-ink); }
+.vy-work { flex: none; display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-bottom: 1px solid var(--v-line); min-height: 44px; }
+.vy-work .name { color: var(--v-soft); font-size: 12.5px; white-space: nowrap; margin-inline-end: 6px; }
+.vy-wbtns { display: flex; align-items: center; gap: 5px; }
+.vy-strip { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: #fff6d6; border-bottom: 1px solid #ecd98f; font-size: 12.5px; }
+.vy-panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.vy-ph { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); border-bottom: 1px solid var(--v-line); }
+.vy-ph > div { padding: 7px 12px; font-size: 12px; color: var(--v-soft); display: flex; justify-content: space-between; }
+.vy-ph > div b { letter-spacing: 1px; }
+.vy-ph > .gap { padding: 0; border-inline: 1px solid var(--v-line2); }
+.vy-rows { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding-bottom: 30px; }
+.vy-pr { display: grid; grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); position: relative; }
+.vy-c { padding: 6px 16px; min-width: 0; position: relative; }
+.vy-c .box { padding: 4px 6px; border: 1px dashed transparent; border-radius: 3px; position: relative; }
+.vy-pr.cur .vy-c .box { border-color: #b9ad95; }
+.vy-c.ar { direction: rtl; text-align: right; font: 19px/1.85 var(--f-ar); }
+.vy-c.ru { font: 15px/1.66 var(--f-serif); }
+.vy-c p { margin: 0 0 6px; }
+.vy-c p:last-child { margin-bottom: 0; }
+.vy-c .hd { display: inline-block; background: var(--v-sel); padding: 0 4px; border-radius: 2px; margin-bottom: 8px; }
+.vy-pr.cur .vy-c.ru .box::before { content: ''; position: absolute; top: 9px; inset-inline-start: 5px; width: 2px; height: 1.2em; background: var(--v-accent); }
+.vy-pg { display: inline-block; direction: ltr; font: 13px/1.5 var(--f-mono); color: var(--v-soft); background: #f0ebe0; border-radius: 4px; padding: 0 6px; margin: 2px 0 6px; }
+.vy-c.ar .vy-svc { margin-left: auto; }
+.vy-svc { display: block; direction: ltr; text-align: start; font: 12px/1.5 var(--f-mono); color: #8a7a5a; background: #f6f1e4; border-radius: 3px; padding: 1px 6px; margin-bottom: 5px; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+.vy-pr.rv .vy-c .box { background: var(--rv-bg); }
+.vy-pr.rv .vy-c .box::after { content: '✓'; position: absolute; top: 4px; inset-inline-start: -13px; color: var(--rv-ink); font: bold 12px/1.8 var(--f-win); }
+.vy-num { border-inline: 1px solid var(--v-line2); text-align: center; font-size: 11px; color: var(--v-faint); padding-top: 12px; position: relative; }
+.vy-num span { display: inline-block; min-width: 18px; padding: 1px 4px; border-radius: 4px; }
+.vy-pr.cur .vy-num span { background: #f1e6cf; border: 1px solid #d9c49b; color: var(--v-ink); }
+.vy-num.hide span { visibility: hidden; }
+.vy-num::after { content: ''; position: absolute; left: 50%; top: 32px; bottom: 6px; border-inline-start: 1px dashed #c9bda4; }
+.vy-num.hide::after, .vy-rows.nolinks .vy-num::after { display: none; }
+.vy-q { background: var(--v-mark); box-shadow: inset 0 -1px 0 var(--v-mark-edge); border-radius: 2px; padding: 0 2px; }
+.vy-np { background: var(--v-note); border-radius: 2px; }
+.vy-fn { font: 12px var(--f-mono); color: var(--v-accent); background: #f3ead8; border-radius: 3px; padding: 0 3px; vertical-align: 1px; }
+/* режимы: фокус, сверка, пары строками */
+.vy.focus .vy-pr, .vy.match .vy-pr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.vy.focus .vy-ph, .vy.match .vy-ph { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.vy.focus .vy-pr .vy-num, .vy.match .vy-pr .vy-num, .vy.focus .vy-ph .gap, .vy.match .vy-ph .gap { display: none; }
+.vy.focus .vy-c.ar, .vy.match .vy-c.ar { border-inline-start: 1px solid var(--v-line); }
+/* окно варианта и отличия */
+.vy.va .vy-pr, .vy.va .vy-ph { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) minmax(0, 1fr); }
+.vy-c.va { border-inline-start: 1px solid var(--v-line2); }
+.vy-pr.rv .vy-c.va .box { background: none; }
+.vy-pr.rv .vy-c.va .box::after, .vy-pr.cur .vy-c.va .box::before { content: none; }
+.vy-pr.cur .vy-c.va .box { border-color: transparent; }
+.vy-c .box.dif { box-shadow: inset -4px 0 0 #d8913f; }
+.vy-c .box.dif.dcur { box-shadow: inset -6px 0 0 #a5560f; }
+.vy-del { background: rgba(201, 72, 58, 0.16); text-decoration: line-through; text-decoration-color: rgba(168, 48, 34, 0.72); border-radius: 2px; }
+.vy-ins { background: rgba(46, 140, 84, 0.22); box-shadow: inset 0 -2px 0 #2e7a4e; border-radius: 2px; }
+.vy-del.cur { background: rgba(201, 72, 58, 0.3); } .vy-ins.cur { background: rgba(46, 140, 84, 0.38); }
+.vy-fn.vy-fnd { box-shadow: inset 0 -2px 0 #d8913f; }
+.vy-ph > .vy-vh { display: block; padding: 0; border-inline-start: 1px solid var(--v-line2); }
+.vy-vh .vt { padding: 7px 12px; display: flex; justify-content: space-between; }
+.vy-vbar { display: flex; flex-direction: column; gap: 5px; padding: 6px 10px 7px; background: #fbf5ea; border-top: 1px solid var(--v-line); color: var(--v-ink); font-size: 12px; }
+.vy-vbar .r { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.vy-vbar .g { display: inline-flex; align-items: center; gap: 4px; }
+.vy-vbar .pos { min-width: 42px; text-align: center; color: var(--v-soft); font-variant-numeric: tabular-nums; }
+.vy-vbar .vb.acc { background: #2e7a4e; border-color: #2e7a4e; color: #fff; }
+.vy-vbar .inf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; color: var(--v-soft); }
+.vy-vbar .inf b { color: var(--v-ink); }
+.vy-vbar .fl { padding: 0 6px; border-radius: 4px; background: #fff1b8; border: 1px solid #dfc66e; color: #79520c; }
+.vy-vbar .chg { flex-basis: 100%; color: var(--v-ink); overflow-wrap: anywhere; }
+.vy-vbar del { background: rgba(201, 72, 58, 0.16); text-decoration-color: rgba(168, 48, 34, 0.72); border-radius: 2px; }
+.vy-vbar ins { background: rgba(46, 140, 84, 0.22); text-decoration: none; border-radius: 2px; }
+.vy-vbar .ok { color: var(--rv-ink); font-weight: 600; }
+.vy-vbar .mut { color: var(--v-soft); }
+.vy-vchips { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 4px; white-space: nowrap; }
+.vy-vchips .t { color: var(--v-faint); font-size: 12px; }
+.vy-chip { font-size: 12px; padding: 2px 9px; border: 1px solid var(--v-line); border-radius: 999px; background: var(--v-panel); cursor: pointer; }
+.vy-chip.on { background: var(--v-sel); border-color: var(--v-accent); color: var(--v-accent); }
+.vy-confirm { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 30; width: min(440px, 90%); padding: 14px 16px 12px; background: #fff; border: 1px solid var(--v-line); border-radius: 10px; box-shadow: 0 12px 30px -8px rgba(40, 30, 15, 0.45); font-size: 13px; }
+.vy-confirm p { margin: 0 0 8px; }
+.vy-confirm .btns { display: flex; justify-content: flex-end; gap: 6px; }
+.vy-pr.fade { opacity: 0.3; }
+.vy-pr.lens { background: #fff; box-shadow: 0 8px 22px -8px rgba(60, 45, 22, 0.45); border: 1px solid var(--v-line); border-radius: 4px; z-index: 2; margin: 6px 4px; }
+.vy-pr.lens .vy-c .box { border-color: transparent; }
+.vy-pr.lens .vy-c p { background: #f8f4ea; }
+.vy-pr.mline { border-block: 1px solid #8a7a5a; }
+.vy-pr.mline .vy-c .box { border-color: transparent; }
+.vy-pr.mline .vy-c p { background: #f1ece0; }
+.vy-mbar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--v-line); }
+.vy-mbar > div { display: flex; align-items: center; gap: 5px; padding: 6px 10px; font-size: 12px; color: var(--v-soft); }
+.vy-mbar > div + div { border-inline-start: 1px solid var(--v-line); }
+.vy-in { display: inline-flex; align-items: center; height: 26px; width: 52px; padding: 0 6px; border: 1px solid var(--v-line); border-radius: 5px; background: var(--v-panel); color: var(--v-ink); font-size: 12.5px; }
+.vy-fbar { flex: none; display: flex; align-items: center; gap: 5px; padding: 7px 10px; border-bottom: 1px solid var(--v-line); background: var(--v-panel); }
+.vy-fbar .t { font-weight: 600; } .vy-fbar .hint { color: var(--v-soft); font-size: 12.5px; white-space: nowrap; }
+.vy-rowsv { flex: 1; min-height: 0; overflow: hidden; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.vy-rw { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr) 26px; border: 1px solid var(--v-line); border-radius: 7px; background: var(--v-panel); overflow: hidden; }
+.vy-rw > div { padding: 6px 10px; min-width: 0; }
+.vy-rw .n { color: var(--v-faint); font-size: 11.5px; text-align: center; border-inline-end: 1px solid var(--v-line2); padding-inline: 0; }
+.vy-rw .a { direction: rtl; text-align: right; font: 15px/1.6 var(--f-ar); border-inline-end: 1px solid var(--v-line2); }
+.vy-rw .r { font: 13px/1.5 var(--f-serif); }
+.vy-rw .a, .vy-rw .r { padding-block: 0; margin-block: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vy-rw .s { color: var(--rv-ink); font-weight: 700; text-align: center; padding-inline: 0; }
+.vy-rw.cur { border-color: #b9a985; box-shadow: 0 0 0 2px #efe3c8; }
+/* правая «Панель» */
+.vy-rail { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--v-panel); border-inline-start: 1px solid var(--v-line); overflow: hidden; }
+.vy-tabs { flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid var(--v-line); }
+.vy-tabs .tb { width: 46px; height: 34px; display: grid; place-items: center; border-radius: 7px 7px 0 0; color: var(--v-soft); position: relative; }
+.vy-tabs .tb.on { background: var(--v-sel); color: var(--v-ink); }
+.vy-tabs .tb small { position: absolute; top: 2px; inset-inline-end: 4px; font-size: 9.5px; background: var(--v-accent); color: #fff; border-radius: 99px; min-width: 14px; height: 14px; line-height: 14px; text-align: center; }
+.vy-tabs .x { margin-inline-start: auto; width: 26px; height: 26px; border: 1px solid var(--v-line); border-radius: 6px; display: grid; place-items: center; font-size: 12px; color: var(--v-soft); margin-bottom: 4px; }
+.vy-rbody { flex: 1; min-height: 0; overflow: hidden; padding: 4px 10px 10px; }
+.vy-grp { padding: 7px 0 8px; border-bottom: 1px solid var(--v-line2); }
+.vy-grp h5 { margin: 0 0 5px; font: 600 11.5px var(--f-win); color: var(--v-soft); }
+.vy-grp .btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.vy-grp .vb { width: 31px; height: 28px; padding: 0; border-radius: 6px; }
+.vy-grp .vb.txt { width: auto; padding: 0 8px; font-weight: 700; font-size: 12px; }
+.vy-grp p { margin: 4px 0 0; font-size: 11.5px; color: var(--v-soft); }
+.vy-rmore { margin-top: 8px; width: 100%; }
+.vy-card { border: 1px solid var(--v-line); border-radius: 9px; padding: 9px 10px; margin-top: 8px; background: var(--v-bg); font-size: 12.5px; }
+.vy-card .h { display: flex; justify-content: space-between; color: var(--v-soft); font-size: 11.5px; margin-bottom: 4px; }
+.vy-card .q { border-inline-start: 2px solid var(--v-accent); padding-inline-start: 7px; color: var(--v-soft); margin: 4px 0; font-size: 12px; }
+.vy-card .q.ar { font: 14px/1.6 var(--f-ar); direction: rtl; text-align: right; }
+.vy-card .acts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.vy-wb-h { display: flex; align-items: center; justify-content: space-between; padding: 9px 0 6px; font: 600 13.5px var(--f-win); border-bottom: 1px solid var(--v-line2); }
+.vy-wb-h span { color: var(--v-soft); font-weight: 400; }
+.vy-field { border: 1px solid var(--v-line); border-radius: 7px; background: var(--v-panel); padding: 7px 9px; min-height: 58px; font-size: 12.5px; margin-top: 6px; }
+.vy-field.ph { color: var(--v-faint); }
+.vy-field.small { min-height: 0; }
+.vy-chk { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 12.5px; }
+.vy-chk i { width: 14px; height: 14px; border: 1.5px solid var(--v-accent); border-radius: 3px; display: grid; place-items: center; font-style: normal; font-size: 10px; color: #fff; background: var(--v-accent); }
+.vy-lbl { font-size: 11.5px; color: var(--v-soft); margin-top: 8px; }
+.vy-rd { font: 14px/1.6 var(--f-serif); padding: 4px 2px; }
+.vy-rd h6 { margin: 6px 0 6px; font: 600 15px var(--f-serif); }
+.vy-rd p { margin: 0 0 8px; }
+.vy-rd p.cur { background: var(--v-sel); border-radius: 4px; margin-inline: -4px; padding-inline: 4px; }
+.vy-rd sup { color: var(--v-accent); font-weight: 600; font-family: var(--f-win); font-size: 11px; }
+.vy-rd .fnx { font-size: 12.5px; background: var(--v-bg); border-inline-start: 2px solid var(--v-accent); padding: 4px 8px; margin: -2px 0 8px; }
+.vy-term { border: 1px solid var(--v-line); border-radius: 9px; padding: 8px 10px; margin-top: 8px; font-size: 12.5px; }
+.vy-term .k { font: 15px var(--f-ar); direction: rtl; background: #ddeefa; border-radius: 3px; padding: 0 4px; }
+.vy-term .y { background: #dcefdc; border-radius: 3px; padding: 0 3px; }
+.vy-ver { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--v-line); border-radius: 9px; padding: 8px 10px; margin-top: 7px; font-size: 12.5px; }
+.vy-ver .h { display: flex; justify-content: space-between; color: var(--v-soft); font-size: 11.5px; }
+.vy-ver .t { color: var(--v-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vy-ver .acts { display: flex; gap: 5px; margin-top: 4px; }
+/* меню и всплывашки */
+.vy-menu { position: absolute; z-index: 30; min-width: 230px; background: var(--v-panel); border: 1px solid var(--v-line); border-radius: 9px; padding: 5px; box-shadow: 0 14px 32px -12px rgba(50, 38, 18, 0.45); display: flex; flex-direction: column; }
+.vy-menu .mi { padding: 6px 10px; border-radius: 6px; white-space: nowrap; font-size: 13px; }
+.vy-menu .mi.on { background: var(--v-sel); }
+.vy-menu .mi.danger { color: #a33a2a; }
+.vy-menu .mi i.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 8px; vertical-align: 1px; }
+.vy-menu hr { border: none; border-top: 1px solid var(--v-line2); margin: 4px 2px; }
+.vy-menu .lbl { padding: 4px 10px; color: var(--v-faint); font-size: 11.5px; white-space: nowrap; }
+.vy-toast { position: absolute; z-index: 31; left: 50%; bottom: 18px; transform: translateX(-50%); background: #2b2823; color: #f6f1e4; border-radius: 9px; padding: 9px 14px; font-size: 12.5px; max-width: 520px; box-shadow: 0 10px 26px -10px rgba(0, 0, 0, 0.5); }
+.vy-tip { position: absolute; z-index: 31; background: #2b2823; color: #f6f1e4; border-radius: 7px; padding: 6px 9px; font-size: 12px; max-width: 220px; }
+.vy-tip b { display: block; }
+
+/* ════════ макет телефона ════════ */
+.ph-stage { display: flex; justify-content: center; align-items: flex-start; gap: 28px; padding: 22px 16px 26px; }
+.ph-dev { flex: none; width: calc(clamp(540px, 74vh, 650px) * 0.52); height: clamp(540px, 74vh, 650px); border-radius: 38px; background: #1c1b19; padding: 10px; box-shadow: 0 26px 48px -24px rgba(0, 0, 0, 0.55), inset 0 0 0 1.5px #3a3833; }
+.ph-scr {
+  --p-paper: #fffdf8; --p-ink: #23211c; --p-muted: #6b665c; --p-line: #ddd6c8; --p-accent: #6b4f2b; --p-sel: #efe7d4; --p-rev: #edf6ed; --p-hold: #f3ecdc;
+  width: 100%; height: 100%; border-radius: 29px; overflow: hidden; background: var(--p-paper); color: var(--p-ink); display: flex; flex-direction: column; position: relative;
+  font: 14px/1.4 Roboto, var(--f-win);
+}
+.ph-scr.t-sepia { --p-paper: #f3e9d2; --p-ink: #3a2f22; --p-muted: #74664d; --p-line: #d6c8a8; --p-accent: #6b4f2b; --p-sel: #e6d7b4; --p-rev: #e2ead0; --p-hold: #eadfc4; }
+.ph-scr.t-dusk { --p-paper: #4b4740; --p-ink: #eee7d8; --p-muted: #c4baa6; --p-line: #645e54; --p-accent: #e6c88c; --p-sel: #5d584e; --p-rev: #4a5947; --p-hold: #58534a; }
+.ph-scr.t-night { --p-paper: #1d1c1a; --p-ink: #d9d3c6; --p-muted: #9b9487; --p-line: #35332f; --p-accent: #d4b47a; --p-sel: #2d2b27; --p-rev: #1e2b21; --p-hold: #27251f; }
+.ph-status { flex: none; height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-size: 11.5px; color: var(--p-muted); }
+.ph-head { flex: none; height: 58px; display: flex; align-items: center; gap: 3px; padding: 0 6px 0 2px; border-bottom: 1px solid var(--p-line); }
+.ph-ib { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 10px; color: var(--p-ink); }
+.ph-ib svg.i { width: 22px; height: 22px; }
+.ph-ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding-inline: 2px; border-radius: 8px; }
+.ph-ttl.zone { background: var(--p-hold); }
+.ph-ttl h4 { margin: 0; font: 700 16px/1.25 Roboto, var(--f-win); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph-ttl .cap { font-size: 11.5px; color: var(--p-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph-ttl .prog { height: 3px; border-radius: 2px; background: var(--p-line); margin-top: 3px; overflow: hidden; }
+.ph-ttl .prog i { display: block; height: 100%; background: var(--p-accent); }
+.ph-tb { flex: none; height: 38px; padding: 0 9px; display: grid; place-items: center; border-radius: 9px; background: var(--p-sel); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.ph-body { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+.ph-svc { flex: none; padding: 6px 18px 0; font: 11.5px/1.45 var(--f-mono); color: var(--p-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ph-txt { flex: 1; min-height: 0; padding: 10px 18px 20px; font: 17px/1.62 var(--f-serif); overflow: hidden; position: relative; display: flex; }
+.ph-txt .tx { flex: 1; min-width: 0; }
+.ph-txt.rev { background: var(--p-rev); }
+.ph-txt .tx.fade { opacity: 0.22; }
+.ph-txt .cur { display: inline-block; width: 2px; height: 1.15em; background: var(--p-accent); vertical-align: -0.18em; margin-inline-start: 1px; }
+.ph-txt .ph-fn { font: 12px var(--f-mono); color: var(--p-accent); }
+.ph-ar { position: absolute; inset: 10px 18px auto 18px; direction: rtl; text-align: right; font: 22px/1.85 var(--f-ar); color: var(--p-ink); }
+.ph-strip.r { margin-inline-start: 10px; } .ph-strip.l { margin-inline-end: 10px; }
+.ph-strip { flex: none; width: 58px; background: var(--p-hold); display: grid; place-items: center; color: var(--p-muted); font-size: 10.5px; writing-mode: vertical-rl; letter-spacing: 0.08em; }
+.ph-nav { flex: none; display: flex; gap: 5px; padding: 6px 8px 8px; border-top: 1px solid var(--p-line); }
+.ph-nb { height: 46px; display: grid; place-items: center; border-radius: 10px; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--p-sel); padding: 0 6px; }
+.ph-nb.arr { width: 44px; flex: none; font-size: 22px; font-weight: 400; background: transparent; }
+.ph-nb.grow { flex: 1; min-width: 0; }
+.ph-nb.done { background: color-mix(in srgb, var(--p-rev) 70%, #6b9875 30%); }
+.ph-nb.hold { background: var(--p-hold); border: 1px solid var(--p-line); gap: 4px; display: flex; align-items: center; justify-content: center; }
+.ph-nb.hold svg.i { width: 16px; height: 16px; color: var(--p-accent); }
+.ph-nb.on { outline: 2px solid var(--p-accent); outline-offset: -2px; }
+.ph-nb.sm { font-size: 10.5px; padding: 0 4px; white-space: normal; line-height: 1.15; text-align: center; }
+.ph-foot { flex: none; padding: 6px 8px 8px; border-top: 1px solid var(--p-line); }
+.ph-foot div { height: 46px; border-radius: 10px; background: var(--p-sel); display: grid; place-items: center; font-weight: 500; }
+.ph-list { flex: 1; min-height: 0; overflow: hidden; padding: 6px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ph-en { padding: 11px 12px; border-radius: 10px; background: var(--p-sel); font-size: 13.5px; line-height: 1.3; }
+.ph-en.dim { opacity: 0.55; }
+.ph-grp { font-size: 11.5px; color: var(--p-muted); padding: 8px 4px 0; letter-spacing: 0.02em; }
+.ph-set h6 { margin: 6px 4px 6px; font: 600 12.5px Roboto, var(--f-win); color: var(--p-muted); }
+.ph-ch { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.ph-ch span { padding: 7px 10px; border-radius: 9px; background: var(--p-sel); font-size: 12.5px; }
+.ph-ch span.on { background: var(--p-accent); color: var(--p-paper); }
+.ph-sl { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--p-muted); margin: 2px 4px 8px; }
+.ph-sl i { flex: 1; height: 4px; border-radius: 2px; background: var(--p-line); position: relative; }
+.ph-sl i::after { content: ''; position: absolute; top: -5px; width: 14px; height: 14px; border-radius: 50%; background: var(--p-accent); inset-inline-start: var(--v, 50%); }
+.ph-read { flex: 1; min-height: 0; overflow: hidden; padding: 8px 14px 10px; font: 15.5px/1.6 var(--f-serif); }
+.ph-read h5 { margin: 4px 0 8px; font: 700 18px/1.3 var(--f-serif); }
+.ph-read p { margin: 0 0 9px; padding: 2px 4px; border-radius: 6px; }
+.ph-read p.sel { background: var(--p-sel); }
+.ph-read p.has { background: var(--p-hold); }
+.ph-read .wsel { background: color-mix(in srgb, var(--p-accent) 28%, transparent); border-radius: 2px; }
+.ph-card { border: 1px solid var(--p-line); border-radius: 11px; padding: 8px 10px; margin: -2px 0 10px; font: 13px/1.45 Roboto, var(--f-win); background: var(--p-paper); }
+.ph-card .m { font-size: 11px; color: var(--p-muted); }
+.ph-card .q { font-size: 12px; color: var(--p-muted); }
+.ph-card .t { margin: 2px 0; }
+.ph-card .c { color: var(--p-accent); }
+.ph-card .acts { display: flex; gap: 5px; margin-top: 6px; }
+.ph-card .acts span { flex: 1; height: 34px; display: grid; place-items: center; border-radius: 8px; background: var(--p-sel); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.ph-remark { flex: none; border-top: 1px solid var(--p-line); padding: 8px 18px; font: 15px/1.5 var(--f-serif); background: var(--p-paper); }
+.ph-remark small { display: block; font: 11.5px Roboto, var(--f-win); color: var(--p-muted); }
+.ph-kb { flex: none; height: 178px; background: #d5d1ca; display: flex; flex-direction: column; gap: 6px; padding: 8px 4px 10px; }
+.ph-scr.t-dusk .ph-kb, .ph-scr.t-night .ph-kb { background: #2e2c29; }
+.ph-kb div { display: flex; gap: 4px; justify-content: center; flex: 1; }
+.ph-kb span { flex: 1; max-width: 27px; border-radius: 5px; background: #fbfaf7; display: grid; place-items: center; font-size: 12.5px; color: #333; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.18); }
+.ph-scr.t-dusk .ph-kb span, .ph-scr.t-night .ph-kb span { background: #4a4743; color: #eee; }
+.ph-kb span.sp { max-width: none; flex: 6; }
+.ph-toast { position: absolute; left: 14px; right: 14px; bottom: 76px; background: #2b2823; color: #f6f1e4; border-radius: 10px; padding: 8px 11px; font-size: 12px; z-index: 3; }
+
+#stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.vy [data-act], .ph-scr [data-act] { cursor: pointer; }
+.ph-scr [data-act="hold"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+svg.i.fat { stroke-width: 3.2; }
+
+/* ── телефон и узкие окна ── */
+@media (max-width: 760px) {
+  .g-ch { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; margin-inline: -4px; padding-inline: 4px; scrollbar-width: thin; }
+  .g-wrap { height: clamp(430px, 60vh, 540px); }
+  .g-wrap.is-dg { min-height: 0; }
+  .g-below { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 16px 0; }
+  .g-lede { font-size: 0.84rem; }
+  .g-mini { gap: 5px; font-size: 0.76rem; }
+  .g-mini button { padding: 2px 7px; }
+  .g-cap-head { order: 1; } .g-cap-x { order: 2; }
+  .g-cap-head h2 { font-size: 1.22rem; }
+  .g-nav { order: 3; position: sticky; bottom: 0; z-index: 70; margin: 4px -16px 0; padding: 8px 16px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--paper); border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; grid-template-columns: auto 1fr; }
+  .g-where { order: 3; text-align: center; }
+  .g-dots { justify-content: center; }
+  .g-dots button { width: 12px; } .g-dots button[aria-current="true"] { width: 20px; }
+  .g-do li { display: block; }
+  .g-do li::before { content: none; }
+  .g-do .r { display: block; padding-inline-start: 1.3em; text-indent: -1.3em; color: var(--ink-2); }
+  .g-do .r::before { content: '→ '; color: var(--go); font-weight: 700; }
+  .g-sec { padding: 16px; }
+  .g-cheat td:first-child { width: 44%; min-width: 120px; }
+  .dg { padding: 16px; }
+  .dg-row { grid-template-columns: minmax(0, 1fr); }
+  .dg-arrow { flex-direction: row; max-width: none; justify-content: center; gap: 8px; }
+  .dg-arrow i { transform: rotate(90deg); }
+  .dg-files { grid-template-columns: minmax(0, 1fr); }
+  .ph-stage { padding: 14px 8px 18px; }
+    .ph-dev { width: min(100%, 336px); height: 610px; border-radius: 32px; padding: 7px; }
+}
+</style>
+
+<div class="g-page">
+  <header class="g-top">
+    <h1>Гид по «Вычитке»</h1>
+    <p class="g-lede">Нажимайте «Далее». Макет покажет нужное место — в окне на компьютере или на экране телефона, — а под ним написано, что нажать и что произойдёт. В макете можно и самому нажимать: «Панель», её вкладки, стрелки, ✓, а на телефоне — удерживать «Оригинал».</p>
+  </header>
+
+  <nav class="g-ch" id="ch" aria-label="Разделы гида"></nav>
+
+  <main class="g-tour">
+    <section class="g-stage" aria-label="Макет «Вычитки»">
+      <div class="g-mini" id="mini" hidden>
+        <button type="button" data-p="left">Разделы</button><button type="button" data-p="main">Текст</button><button type="button" data-p="right">Панель</button>
+        <span>макет листается вбок</span>
+      </div>
+      <div class="g-frame" id="frame">
+        <div class="g-wrap" id="wrap">
+          <div class="g-tbar" id="tbar">Вычитка<i></i><i></i><i></i></div>
+          <div class="vy" id="win"></div>
+          <div id="stage" hidden></div>
+          <div class="g-spot" id="spot"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="g-below">
+      <div class="g-nav">
+        <div class="g-where" id="where"></div>
+        <button type="button" class="g-btn" id="prev">← Назад</button>
+        <button type="button" class="g-btn g-btn-go" id="next">Далее →</button>
+        <div class="g-dots" id="dots"></div>
+      </div>
+      <div class="g-cap-head" aria-live="polite"><h2 id="capt"></h2></div>
+      <div class="g-cap-x" id="capx"></div>
+    </div>
+  </main>
+
+  <section class="g-sec" aria-labelledby="allh">
+    <h2 id="allh">Все шаги</h2>
+    <p>Весь гид одним списком. Нажмите любую строку — макет покажет этот шаг.</p>
+    <div class="g-all" id="all"></div>
+  </section>
+
+  <section class="g-sec" id="cheat" aria-labelledby="cheath">
+    <h2 id="cheath">Шпаргалка</h2>
+    <p>Все клавиши, кнопки, значки и метки одной таблицей — и для компьютера, и для телефона.</p>
+    <input class="g-cheat-q" id="cheatq" type="search" placeholder="Найти: слово, клавиша или значок" aria-label="Найти в шпаргалке">
+    <div class="g-tablewrap">
+      <table class="g-cheat" id="cheatt">
+        <thead><tr><th scope="col">Клавиша, кнопка или метка</th><th scope="col">Что делает</th></tr></thead>
+      </table>
+    </div>
+    <p class="g-none" id="cheatnone" hidden>Ничего не нашлось. Попробуйте другое слово.</p>
+  </section>
+
+  <p class="g-foot">Гид собран 29.11.2026 по «Вычитке» этого дня: окно на компьютере — vychitka.html, телефон — приложение 0.9. Текст книги в макете взят из тестового раздела самой программы, разделы и статья выдуманы для примера. Стрелки ← и → на клавиатуре листают шаги.</p>
+</div>
+
+<script>
+(function () {
+'use strict';
+var TXT = {
+ "arH": "## فصل في عبادات القلب",
+ "ruH": "## Глава о поклонении сердца",
+ "ar": [
+  "اعلم أن عبادات القلب أصل عبادات الجوارح، فإن القلب هو الملك والجوارح جنوده، فإذا صلح الملك صلحت جنوده، وإذا فسد الملك فسدت جنوده.",
+  "ومن أعظم عبادات القلب: محبة الله، والخوف منه، ورجاؤه، والتوكل عليه.",
+  "فالمحبة هي أصل كل عمل صالح، إذ لا يُقبل العمل إلا إذا كان خالصًا لله موافقًا لأمره.",
+  "وكلما قويت المحبة في القلب ظهر أثرها على الجوارح طاعةً وانقيادًا.",
+  "وأما الخوف فهو سوط يسوق به العبد نفسه إلى طاعة الله، ويكفّها عن معصيته."
+ ],
+ "ru": [
+  "Знай, что поклонение сердца — основа поклонения членов тела, ибо сердце есть царь, а члены тела — его войско. Если праведен царь — праведно и войско его, а если испорчен царь — испорчено и войско его.",
+  "И из величайших видов поклонения сердца: любовь к Аллаху, страх перед Ним, надежда на Него и упование на Него.",
+  "Любовь — основа всякого праведного дела, ведь дело принимается лишь тогда, когда оно искренне ради Аллаха и согласно Его повелению.",
+  "И всякий раз, как любовь крепнет в сердце, проявляется её след на членах тела — повиновением и покорностью.",
+  "Что же до страха, то он — бич, которым раб гонит свою душу к покорности Аллаху и удерживает её от ослушания."
+ ]
+};
+var IC = {
+ "previous": "M19 12H5m7-7-7 7 7 7",
+ "next": "M5 12h14m-7-7 7 7-7 7",
+ "review": "m2.5 12 3.5 3.5L13 8.5m0 3.5h8m-4-4 4 4-4 4",
+ "firstPending": "M4 5v14m14-12-7 5 7 5",
+ "return": "M5 5v5h5M5 10a7.5 7.5 0 1 1-.1 6",
+ "filter": "M3 4h18l-7 8v6l-4 2v-8Z",
+ "unreview": "M4 10a8 8 0 1 1 1 7M4 5v5h5m.2 2 2.1 2.2 4.4-4.6",
+ "addNote": "M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M13.5 6.5l4 4M9 15l1-4L18 3a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2l-8 8Z",
+ "notes": "M3 4h13a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8l-5 4V5a1 1 0 0 1 1-1m16 4h1v13l-4-3h-6",
+ "sectionNotes": "M13 3H4v18h7m2-18v5h5Zm-6 9h9v6h-4l-3 3v-3h-2Z",
+ "footnotes": "M3 19h12m-9-4 4-11 4 11m-6.8-4h5.6m4.7-6.5 2-1.5v6m-2 0h4",
+ "addFootnote": "M3 19h12m-9-4 4-11 4 11m-6.8-4h5.6m2.7-5h6m-3-3v6",
+ "ai": "M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1Zm7.5-.5v4m-2-2h4",
+ "compare": "M3 4h7v16H3zM14 4h7v16h-7zM5.5 8h2m9 0h2m-13 4h2m9 0h2",
+ "chapterCheck": "M8 4H5v17h14V4h-3M9 3h6v4H9zm-1 11 3 3 5-6",
+ "dictionary": "M6 3h13v16H6a2 2 0 0 0 0 3h13M6 3a2 2 0 0 0-2 2v15m4-6 3-7 3 7m-5-2h4",
+ "split": "M6 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm0 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm-.5-10.4L20 19M5.5 16.5 20 5",
+ "marks": "M19 4H9a5 5 0 0 0 0 10h2M11 4v16m5-16v16",
+ "links": "m9.5 14.5 5-5m-.5-3.5 2-2a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0M10 18l-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0",
+ "search": "M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0Zm-1.5 4.5 6 6",
+ "save": "M4 3h12l5 5v13H3V3Zm3 0v6h8V3M7 21v-8h10v8",
+ "panel-right": "M3 4h18v16H3Zm12 0v16",
+ "panel-left": "M3 4h18v16H3Zm6 0v16",
+ "exit": "M11 4H4v16h7m-2-8h12m-5-5 5 5-5 5",
+ "match": "M3 4h5v16H3Zm13 0h5v16h-5M8 8h8m-8 8h8",
+ "actions": "M3 6h5m4 0h9M3 12h12m4 0h2M3 18h3m4 0h11M8 4v4m7 2v4m-9 2v4",
+ "book-open": "M12 6C8 3 5 3 2 4v14c3-1 6-1 10 2 4-3 7-3 10-2V4c-3-1-6-1-10 2Zm0 0v14",
+ "bold": "M6 4h7a4 4 0 1 1 0 8H6Zm0 8h8a4 4 0 1 1 0 8H6Z",
+ "italic": "M10 4h8M6 20h8m0-16-4 16",
+ "underline": "M6 3v7a6 6 0 0 0 12 0V3M4 21h16",
+ "heading": "M5 4v16m14-16v16M5 12h14",
+ "quote": "M3 13c0-4 2-6 5-8m-5 8h6v6H3Zm11 0c0-4 2-6 5-8m-5 8h6v6h-6Z",
+ "list": "M8 6h13M8 12h13M8 18h13M3 6h.2M3 12h.2M3 18h.2",
+ "questionPhrase": "M2 6h9m-9 5h7m-7 5h6m4-4a4 4 0 1 1 7.4 2.1c-.7 1-2.6 1.7-2.6 3.1m0 3h.1",
+ "moreInsert": "M11 4v12m-6-6h12m-2 8 3 3 3-3",
+ "ph-articles": "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M8 13h8M8 17h6",
+ "ph-sections": "M4 6h16M4 12h16M4 18h10",
+ "ph-more": "M12 5h.01M12 12h.01M12 19h.01",
+ "ph-lock": "M5 11h14v10H5Zm3 0V7a4 4 0 0 1 8 0v4",
+ "ph-unlock": "M5 11h14v10H5Zm3 0V7a4 4 0 0 1 7.5-2"
+};
+
+var $ = function (s, r) { return (r || document).querySelector(s); };
+var AR_RE = /[؀-ۿ]/;
+function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function ic(name) { var d = IC[name]; return d ? '<svg class="i' + (name === 'ph-more' ? ' fat' : '') + '" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>' : ''; }
+/* В тексте шагов: ⟦подпись кнопки⟧, ⟦@значок подпись⟧ — со значком из окна, ⟦`код⟧ — служебная строка, ⟪клавиша⟫ */
+function mk(t) {
+  return String(t)
+    .replace(/⟦([^⟧]+)⟧/g, function (_, x) {
+      if (x.charAt(0) === '`') return '<b class="ic code">' + esc(x.slice(1)) + '</b>';
+      var m = /^@([\w-]+)\s?([\s\S]*)$/.exec(x);
+      if (m && IC[m[1]]) return '<b class="ic">' + ic(m[1]) + esc(m[2]) + '</b>';
+      return AR_RE.test(x) && !/[A-Za-zА-Яа-яЁё]/.test(x) ? '<b class="ic ar" lang="ar" dir="rtl">' + esc(x) + '</b>' : '<b class="ic">' + esc(x) + '</b>';
+    })
+    .replace(/⟪([^⟫]+)⟫/g, '<kbd>$1</kbd>');
+}
+
+/* ───────── пример: раздел 390-393 тестовой книги программы (sample/) ───────── */
+var BOOK = 'пример-книги', TOTAL = 8;
+var PAIRS = [
+  { ar: [TXT.arH, TXT.ar[0]], ru: [TXT.ruH, TXT.ru[0]], pg: 390 },
+  { ar: [TXT.ar[1]], ru: [TXT.ru[1]] },
+  { ar: [TXT.ar[2]], ru: [TXT.ru[2]], pg: 391 },
+  { ar: [TXT.ar[3]], ru: [TXT.ru[3]] },
+  { ar: [TXT.ar[4]], ru: [TXT.ru[4]], pg: 392 }
+];
+var HASH = ['4c1e9a07', '9b27d4e1', '0f6a3c58', 'd81b2e94', '73c0a5f2'];
+var SECS = [
+  ['388', 'Введение переписчика', 'verified'],
+  ['390-393', 'Виды поклонения сердца', 'draft'],
+  ['394-396', 'Упование на Аллаха', 'draft'],
+  ['397-399', 'Страх и надежда', 'review'],
+  ['400-401', 'Книга веры', 'todo'],
+  ['402', '402', 'none'],
+  ['403-405', 'Искренность', 'todo']
+];
+var STN = { todo: 'Не начато', draft: 'Черновик', review: 'На проверке', verified: 'Проверено' };
+var STC = { todo: 'var(--st-todo)', draft: 'var(--st-draft)', review: 'var(--st-review)', verified: 'var(--st-verified)' };
+var FN = ['«Члены тела» — так здесь и далее передано арабское «аль-джаварих».', '«Войско» — арабское «джунуд».'];
+/* ───────── вариант «слой 1»: выдуманные правки к тестовому разделу ─────────
+   k — абзац, fn — правка в определении сноски (её ссылка — в абзаце k), a → b — что меняется. */
+var VDIFF = [
+  { k: 0, label: 'абзац 1', a: 'основа', b: 'корень' },
+  { k: 0, fn: 1, label: 'сноска 2 · к абзацу 1', a: 'арабское', b: 'по-арабски' },
+  { k: 2, label: 'абзац 3', a: 'лишь', b: 'только', why: '«лишь → только», решение автора' },
+  { k: 4, label: 'абзац 5', a: 'бич', b: 'бич (سوط)', flag: 'арабский текст' }
+];
+function vLeft(s) { var out = []; VDIFF.forEach(function (d, n) { if (!s.vdone[n]) out.push(n); }); return out; }
+/* у абзаца k есть нерешённое отличие (своё или его сноски): 1, текущее: 2 */
+function vDif(k, s) { var r = 0; VDIFF.forEach(function (d, n) { if (d.k === k && !s.vdone[n]) r = Math.max(r, n === s.vcur ? 2 : 1); }); return r; }
+/* правка в тексте абзаца: в переводе (tr) — что заменится, в варианте (va) — что встанет */
+function vMark(h, k, s, side) {
+  VDIFF.forEach(function (d, n) {
+    if (d.k !== k || d.fn) return;
+    var st = s.vdone[n], cur = n === s.vcur ? ' cur' : '', a = esc(d.a), b = esc(d.b);
+    if (side === 'tr') h = st === 'accept' ? h.replace(a, b) : st ? h : h.replace(a, '<span class="vy-del' + cur + '" data-h="vdel' + n + '">' + a + '</span>');
+    else h = st === 'keep' ? h : h.replace(a, st ? b : '<span class="vy-ins' + cur + '" data-h="vins' + n + '">' + b + '</span>');
+  });
+  return h;
+}
+function vbar(s) {
+  var h = '<div class="vy-vbar" data-h="vbar"><div class="r">';
+  if (s.vhide) return h + '<span class="mut">Отличия от перевода скрыты.</span>' + vb('Показать отличия', 'v-show', 'sm', 'vhide') + '</div></div>';
+  var left = vLeft(s);
+  if (!left.length) return h + '<span class="ok" data-h="v-ok">✓ Совпадает с переводом</span><span class="sp"></span>' + vb('✕', 'v-hide', 'sm ico flat', 'vhide', 'Скрыть отличия') + '</div></div>';
+  var d = left.indexOf(s.vcur) >= 0 ? VDIFF[s.vcur] : null, ready = left.filter(function (n) { return !VDIFF[n].flag; }).length;
+  h += '<b data-h="v-count">Отличий: ' + left.length + '</b><span class="g" data-h="v-nav">' + vb('◂', 'v-prev', 'sm ico', 'vnav:-1', 'Предыдущее отличие') +
+    '<span class="pos">' + (d ? (left.indexOf(s.vcur) + 1) + ' из ' + left.length : '—') + '</span>' + vb('▸', 'v-next', 'sm ico', 'vnav:1', 'Следующее отличие') + '</span>' +
+    (d ? '<span class="g" data-h="v-decide">' + vb('Принять', 'v-accept', 'sm acc', 'vdecide:accept') + vb('Оставить моё', 'v-keep', 'sm', 'vdecide:keep') + '</span>' : '') +
+    (ready ? vb('Принять все (' + ready + ')…', 'v-all', 'sm', 'vall') : '') + '<span class="sp"></span>' + vb('✕', 'v-hide', 'sm ico flat', 'vhide', 'Скрыть отличия') + '</div>';
+  if (!d) return h + '<div class="inf mut" data-h="v-info">▸ — к первому отличию. Или щёлкните по абзацу с полосой справа.</div></div>';
+  return h + '<div class="inf" data-h="v-info"><b>' + d.label + '</b>' + (d.flag ? '<span class="fl" data-h="v-flag">⚠ ' + d.flag + '</span><span class="mut">— «Принять все» это место пропускает</span>' : '') +
+    (d.why ? '<span data-h="v-why">Почему: ' + esc(d.why) + '</span>' : '') + '<span class="chg"><del dir="auto">' + esc(d.a) + '</del> → <ins dir="auto">' + esc(d.b) + '</ins></span></div></div>';
+}
+function vconfirm(s) {
+  var held = VDIFF.filter(function (d, n) { return !s.vdone[n] && d.flag; }), ready = vLeft(s).length - held.length;
+  return '<div class="vy-confirm" data-h="vconfirm"><p>Принять ' + ready + ' ' + (ready === 1 ? 'отличие' : ready < 5 ? 'отличия' : 'отличий') + ' из варианта «слой 1» в перевод?</p>' +
+    (held.length ? '<p>Ещё ' + held.length + ' — с пометкой (' + held.map(function (d) { return d.flag; }).join(', ') + '): их «Принять все» пропускает, решите их по одному.</p>' : '') +
+    '<p>Отменить сразу после этого можно в окне перевода: Ctrl+Z.</p><div class="btns">' + vb('Отмена', 'vc-no', 'sm', 'vallno') + vb('OK', 'vc-ok', 'sm dark', 'vallok') + '</div></div>';
+}
+var SYNC = { ok: ['✓ GitHub', ''], wait: ['↑ GitHub…', ''], off: ['GitHub: нет связи', 'warn'], conf: ['GitHub: конфликт', 'bad'], dead: ['GitHub: служба не работает', 'warn'], pause: ['GitHub: пауза', ''] };
+
+/* ───────── выдуманная статья для телефона ───────── */
+var ART = {
+  title: 'Как читать трудную книгу',
+  p: [
+    'Трудную книгу не читают за один присест. Её читают кусками и после каждого куска останавливаются.',
+    'Сначала стоит пробежать главу целиком, не вникая в детали, — чтобы увидеть, куда ведёт автор.',
+    'Потом читать медленно, с карандашом: отмечать, что понятно, а что нет, и записывать вопросы на полях.',
+    'Вопросы не надо решать сразу. Многие из них снимает сам автор через несколько страниц.',
+    'А то, что осталось непонятным, несут учителю — уже не вообще, а конкретным вопросом.'
+  ],
+  rem: [
+    { n: 1, st: 'done', at: 1, text: 'Слишком длинно. Разбить на два предложения.', th: ['✓', 'Разбил на два предложения.'] },
+    { n: 2, st: 'ask', at: 2, text: 'Непонятно, что значит «с карандашом».', th: ['❓', 'Сказать прямо: «делая пометки»? Или оставить образ?'] },
+    { n: 3, st: 'no', at: 3, text: 'Добавить пример из какой-нибудь книги.', th: ['✗', 'Не добавил: пример без точного источника выдумывать не стал.'] },
+    { n: 4, st: 'open', gen: 1, text: 'В конце нужен короткий вывод.' }
+  ]
+};
+var REMST = { open: 'открыто', done: 'учтено', ask: 'вопрос', no: 'не принято' };
+var REMACT = { done: ['✓ Принять', '↩ Не то'], ask: ['Ответить', 'Убрать'], no: ['Согласен — снять', '↩ Настаиваю'], open: ['Изменить', 'Убрать'] };
+
+/* ───────── состояние макета ─────────
+   v — что показано: desk (окно), phone (телефон), flow и files (схемы).
+   Окно: side, rail, tab, mode (focus|match|rows), cur, rv, menu, wb, dirty, sync, marks, svc, fn, phrase, qmark, strip, toast, pending, status, links.
+   Телефон: pm (book|fn|menu|tools|settings|open|chapters|articles|read|remark|edit|remarks), theme, pc, prv, hold, lock, zone, psvc, kb, ask, answered, ptoast. */
+var D = { v: 'desk', side: 1, rail: 0, tab: 'actions', mode: '', cur: 1, rv: [0], menu: null, wb: null, dirty: 0, sync: '', marks: 1, svc: 0,
+  fn: 0, phrase: 0, qmark: 0, strip: '', toast: '', pending: 0, status: 'draft', links: 1, terms: 0, dir: '', cmds: 0,
+  va: 0, vchips: 0, vcur: -1, vdone: [], vhide: 0, vconfirm: 0,
+  pm: 'book', theme: 'light', pc: 2, prv: [0, 1], hold: 0, lock: 0, zone: 'btn', psvc: 0, kb: 0, ask: 0, answered: 0, ptoast: '', sel: 1, wsel: 0, focusSet: '' };
+
+function vb(inner, h, cls, act, title) {
+  return '<span class="vb' + (cls ? ' ' + cls : '') + '" data-h="' + h + '"' + (act ? ' data-act="' + act + '"' : '') + (title ? ' title="' + title + '"' : '') + '>' + inner + '</span>';
+}
+function sync(s) { var x = SYNC[s.sync]; return x ? '<span class="vy-sync' + (x[1] ? ' ' + x[1] : '') + '" data-h="sync">' + x[0] + (s.sync === 'ok' ? ' 14:32' : '') + '</span>' : ''; }
+
+/* ── верхняя строка окна ── */
+function top(s) {
+  if (s.mode === 'focus') return '';
+  if (s.mode === 'match' || s.mode === 'rows') {
+    return '<div class="vy-top" data-h="mbar"><span class="t">Сверка</span>' +
+      vb('Сопоставление', 'm-pairs', 'sm' + (s.mode === 'match' ? ' on' : '')) + vb('Пары строками', 'm-rows', 'sm' + (s.mode === 'rows' ? ' on' : '')) +
+      '<span class="sp"></span>' + vb('Закрепить явно', 'm-fix', 'sm dark') + vb(ic('previous'), 'm-prev', 'sm ico off') + vb(ic('next'), 'm-next', 'sm ico') +
+      vb('Первая без связи', 'm-first', 'sm') + vb(ic('save'), 'm-save', 'sm ico') + vb('Ещё', 'm-more', 'sm') + vb('Предложить пары с ИИ', 'm-ai', 'sm') +
+      vb('Работать в фокусе', 'm-focus', 'sm') + vb(ic('exit'), 'm-exit', 'sm ico', '', 'Выйти') + '</div>';
+  }
+  return '<div class="vy-top" data-h="top">' +
+    vb(ic('panel-left'), 'side', 'ico' + (s.side ? '' : ' on'), 'side', 'Разделы') + vb('Файл ▾', 'file', s.menu === 'file' ? 'on' : '', 'menu:file') +
+    '<span class="vy-root" data-h="root">Папка: ' + BOOK + '</span><span class="sp"></span>' +
+    vb(ic('search'), 'find', 'ico', '', 'Найти (Ctrl+F)') + vb('Вид ▾', 'view', s.menu === 'view' ? 'on' : '', 'menu:view') +
+    vb('Фокус', 'focus') + vb('Сверка', 'match') + vb(ic('save'), 'save', 'ico', '', 'Сохранить (Ctrl+S)') +
+    (s.dirty ? '<span class="vy-dirty" data-h="dirty" title="Есть несохранённые изменения">●</span>' : '') + sync(s) +
+    vb('Ещё ▾', 'more', s.menu === 'more' ? 'on' : '', 'menu:more') + '</div>';
+}
+
+/* ── список разделов ── */
+function side(s) {
+  var n = { verified: 0, review: 0, draft: 0, todo: 0, none: 0 };
+  SECS.forEach(function (x) { n[x[2]]++; });
+  var all = SECS.length - n.none, bar = '';
+  ['verified', 'review', 'draft', 'todo'].forEach(function (k) { if (n[k]) bar += '<i style="width:' + (n[k] / all * 100) + '%;background:' + STC[k] + '"></i>'; });
+  var li = SECS.map(function (x, k) {
+    return '<li class="vy-it' + (k === 1 ? ' cur' : '') + (x[2] === 'none' ? ' none' : '') + '" data-h="it' + k + '"><i class="' + x[2] + '"></i><small>' + x[0] + '</small><span>' + x[1] + '</span>' +
+      '<b data-h="it-dots' + k + '" data-act="menu:item">⋯</b></li>';
+  }).join('');
+  return '<aside class="vy-side" data-h="list"><div class="vy-filter" data-h="filter">Фильтр: заголовок, страницы, статус</div>' +
+    '<div class="vy-sprog" data-h="sprog"><div class="row"><div>Проверено: <b>' + n.verified + ' из ' + all + '</b></div><span>+' + n.none + ' без перевода</span></div><div class="vy-bar">' + bar + '</div></div>' +
+    '<div class="vy-stat" data-h="stat">▸ Все статусы</div><ul class="vy-items" data-h="items">' + li + '</ul></aside>';
+}
+
+/* ── абзацы ── */
+function arPara(t) { return /^## /.test(t) ? '<p><span class="hd">' + esc(t) + '</span></p>' : '<p>' + esc(t) + '</p>'; }
+function ruPara(t, k, j, s, side) {
+  if (/^## /.test(t)) return '<p><span class="hd">' + esc(t) + '</span></p>';
+  var h = esc(t), va = side === 'va', fnd = s.va && VDIFF.some(function (d, n) { return d.fn && !s.vdone[n]; }) ? ' vy-fnd' : '';
+  if (s.va) h = vMark(h, k, s, side || 'tr');
+  if (k === 0 && s.fn) h = h.replace('членов тела,', 'членов тела<span class="vy-fn"' + (va ? '' : ' data-h="fnref"') + '>[^1]</span>,').replace('его войско.', 'его войско<span class="vy-fn' + fnd + '">[^2]</span>.');
+  if (k === 1 && s.phrase) h = h.replace('упование на Него', '<span class="vy-np" data-h="phrase">упование на Него</span>');
+  if (k === 2 && s.qmark) h = h.replace('ради Аллаха', 'ради Аллаха <span class="vy-q" data-h="qmark">==?или «только ради Аллаха»?==</span>');
+  return '<p>' + h + '</p>';
+}
+function svcLine(t) { return '<span class="vy-svc" data-h="svc">' + esc(t) + '</span>'; }
+function pairs(s) {
+  var h = '';
+  PAIRS.forEach(function (p, k) {
+    var rv = s.rv.indexOf(k) >= 0, cls = 'vy-pr' + (k === s.cur ? ' cur' : '') + (rv ? ' rv' : '');
+    if (s.mode === 'focus') cls += k === s.cur ? ' lens' : ' fade';
+    if (s.mode === 'match') cls += k === s.cur ? ' mline' : ' fade';
+    var arTop = (s.marks && p.pg ? '<span class="vy-pg" data-h="pg' + k + '">&lt;!-- ص: ' + p.pg + ' --&gt;</span>' : '') + (s.marks && s.svc && k === 0 ? svcLine('<!-- s001 -->') : '');
+    var ruTop = '';
+    if (s.marks && s.svc) {
+      if (k === 0) ruTop = svcLine('<!-- s001 -->') + (rv ? svcLine('<!-- vychitka-reviewed s001 ' + HASH[0] + ' -->') : '');
+      else if (rv) ruTop = svcLine('<!-- vychitka-reviewed ' + HASH[k] + ' -->');
+    }
+    var dif = s.va && !s.mode && !s.vhide ? vDif(k, s) : 0, dcls = dif ? ' dif' + (dif === 2 ? ' dcur' : '') : '';
+    h += '<div class="' + cls + '" data-h="pr' + k + '" data-act="cur:' + k + '">' +
+      '<div class="vy-c ar" lang="ar" data-h="ar' + k + '">' + arTop + '<div class="box">' + p.ar.map(arPara).join('') + '</div></div>' +
+      '<div class="vy-num" data-h="num' + k + '"><span>' + (k + 1) + '</span></div>' +
+      '<div class="vy-c ru" data-h="ru' + k + '">' + ruTop + '<div class="box' + dcls + '">' + p.ru.map(function (t, j) { return ruPara(t, k, j, s); }).join('') + '</div></div>' +
+      (s.va && !s.mode ? '<div class="vy-c ru va" data-h="va' + k + '"><div class="box' + dcls + '">' + p.ru.map(function (t, j) { return ruPara(t, k, j, s, 'va'); }).join('') + '</div></div>' : '') + '</div>';
+  });
+  return h;
+}
+function rowsView(s) {
+  return '<div class="vy-rowsv" data-h="rows">' + PAIRS.map(function (p, k) {
+    var last = p.ar[p.ar.length - 1], lastRu = p.ru[p.ru.length - 1];
+    return '<div class="vy-rw' + (k === s.cur ? ' cur' : '') + '" data-h="rw' + k + '"><div class="n">' + (k + 1) + '</div><div class="a" lang="ar">' + esc(last) + '</div><div class="r">' + esc(lastRu) + '</div><div class="s">' + (s.rv.indexOf(k) >= 0 ? '✓' : '') + '</div></div>';
+  }).join('') + '</div>';
+}
+
+/* ── середина: шапка раздела, полоса над текстом, окна ── */
+function main(s) {
+  var rv = s.rv.indexOf(s.cur) >= 0, left = TOTAL - s.rv.length, h = '<main class="vy-main" data-h="main">';
+  var prog = '<div class="vy-secprog" data-h="secprog">Проверено ' + s.rv.length + ' из ' + TOTAL + ' <a data-h="left">· осталось ' + left + '</a></div>';
+  if (s.mode === 'focus') {
+    h += prog + '<div class="vy-fbar" data-h="fbar"><span class="t">Фокус</span><span class="hint">Абзац ' + (s.cur + 1) + ' из ' + TOTAL + ' · ' + (s.pending ? 'только непроверенные' : 'по порядку') + ' · ' + (rv ? 'Проверено' : 'Не проверено') + '</span><span class="sp"></span>';
+    if (s.rail) h += vb(ic('match'), 'f-match', 'sm ico', '', 'Сверка') + vb(ic('save'), 'f-save', 'sm ico', '', 'Сохранить') + vb(ic('exit'), 'f-exit', 'sm ico', '', 'Выйти (Esc)') + vb(ic('panel-right'), 'panel', 'sm ico on', 'rail', 'Панель');
+    else h += vb('Только непроверенные', 'f-pending', 'sm' + (s.pending ? ' on' : '')) + vb('←', 'f-prev', 'sm', 'dnav:-1') + vb('✓ →', 'f-review', 'sm ok', 'review') + vb('→', 'f-next', 'sm', 'dnav:1') +
+      vb('Сверка', 'f-match', 'sm') + vb('Работа ▾', 'f-work', 'sm') + vb('Заметки', 'f-notes', 'sm') + vb('Сохранить', 'f-save', 'sm') + vb('Панель', 'panel', 'sm', 'rail') + vb('Выйти', 'f-exit', 'sm', '', 'Esc');
+    h += '</div>';
+  } else if (s.mode === 'match' || s.mode === 'rows') {
+    /* в сверке шапки раздела нет: вся полоса — сверху */
+  } else {
+    h += '<div class="vy-head" data-h="head"><h3 data-h="title">Виды поклонения сердца</h3><span class="lab">390-393</span>' +
+      (s.vchips || s.va ? '<span class="vy-vchips" data-h="vchips"><span class="t">Варианты:</span><span class="vy-chip' + (s.va ? ' on' : '') + '" data-h="chip-layer" data-act="vopen" title="Открыть вариант «слой 1» рядом с переводом">слой 1</span><span class="vy-chip" data-h="chip-gem">gemini</span></span>' : '') +
+      vb('<i class="dot" style="background:' + STC[s.status] + '"></i>' + STN[s.status] + ' ▾', 'status', 'sm' + (s.menu === 'status' ? ' on' : ''), 'menu:status') +
+      vb('Раздел ▾', 'section', 'sm' + (s.menu === 'section' ? ' on' : ''), 'menu:section') + vb('Заметки', 'secnotes', 'sm') + '</div>' + prog;
+    h += '<div class="vy-work" data-h="work"><span class="name" data-h="pairname">Оригинал ' + (s.cur + 1) + ' ↔ перевод ' + (s.cur + 1) + '</span>';
+    if (!s.rail) h += '<span class="vy-wbtns" data-h="wbtns">' + vb('←', 'w-prev', 'sm', 'dnav:-1') + vb('→', 'w-next', 'sm', 'dnav:1') + vb('✓ →', 'w-review', 'sm ok', 'review') +
+      vb('Заметка к абзацу', 'w-note', 'sm') + vb('Сноски', 'w-fn', 'sm') + vb('＋ Сноска', 'w-addfn', 'sm') +
+      vb(s.marks ? 'Скрыть метки' : 'Показать метки', 'w-marks', 'sm' + (s.marks ? '' : ' on')) + vb('Работа ▾', 'w-work', 'sm' + (s.menu === 'work' ? ' on' : ''), 'menu:work') + '</span>';
+    h += '<span class="sp"></span>' + vb(ic('panel-right'), 'panel', 'ico' + (s.rail ? ' on' : ''), 'rail', 'Панель') + '</div>';
+  }
+  if (s.strip === 'conflict') h += '<div class="vy-strip" data-h="strip"><span>390-393: файл и браузерный черновик различаются. Обе версии доступны для сравнения.</span>' + vb('Сравнить версии · Перевод', 'cmp', 'sm') + '</div>';
+  if (s.mode === 'rows') return h + rowsView(s) + '</main>';
+  h += '<div class="vy-panes" data-h="panes"><div class="vy-ph"><div>Оригинал · AR <b>⋯</b></div><div class="gap"></div><div>Перевод · RU <b>⋯</b></div>' +
+    (s.va && !s.mode ? '<div class="vy-vh" data-h="vhead"><div class="vt">Вариант · слой 1 <b>⋯</b></div>' + vbar(s) + '</div>' : '') + '</div>';
+  if (s.mode === 'match') {
+    var n = s.cur + 1, bar = function (k) { return '<div data-h="mside-' + k + '">' + vb('↑', 'mup-' + k, 'sm ico') + 'Абзацы <span class="vy-in">' + n + '</span> — <span class="vy-in">' + n + '</span>' + vb('↓', 'mdn-' + k, 'sm ico') + vb('+ Абзац', 'madd-' + k, 'sm') + vb('−', 'mrem-' + k, 'sm ico off') + vb('Из выделения', 'msel-' + k, 'sm') + '</div>'; };
+    h += '<div class="vy-mbar">' + bar('ar') + bar('ru') + '</div>';
+  }
+  return h + '<div class="vy-rows' + (s.links ? '' : ' nolinks') + '" data-h="rows">' + pairs(s) + '</div></div></main>';
+}
+
+/* ── правая «Панель» ── */
+function rb(icon, h, cls, title, act) { return vb(ic(icon), h, cls, act, title); }
+function grp(title, h, btns, extra) { return '<div class="vy-grp" data-h="' + h + '"><h5>' + title + '</h5><div class="btns">' + btns.join('') + '</div>' + (extra || '') + '</div>'; }
+function railBody(s) {
+  var left = TOTAL - s.rv.length;
+  if (s.wb === 'note') return '<div class="vy-wb-h" data-h="wb">Заметка к абзацу <span>✕</span></div><div data-h="wbody">' +
+    '<div class="vy-lbl">Абзац оригинала</div><div class="vy-card"><div class="q ar" lang="ar">' + esc(TXT.ar[1]) + '</div></div>' +
+    '<div class="vy-lbl">Абзац перевода</div><div class="vy-card"><div class="q">' + esc(TXT.ru[1]) + '</div></div>' +
+    '<div class="vy-field" data-h="wb-text">«Упование» или «уповать на Него»? Сверить с глоссарием.</div>' +
+    '<div class="vy-chk" data-h="wb-need"><i>✓</i>Требует решения</div><div class="acts" style="margin-top:9px;display:flex;gap:6px">' + vb('Готово', 'wb-done', 'sm dark') + vb('Отмена', 'wb-cancel', 'sm') + '</div></div>';
+  if (s.wb === 'history') return '<div class="vy-wb-h" data-h="wb">Черновики и история <span>✕</span></div><div data-h="wbody">' +
+    ver('Черновик · несохранённое · 14:32', 'И из величайших видов поклонения сердца: любовь к Аллаху…', 1) +
+    ver('нужно сравнить · вчера 21:10', 'И среди величайших видов поклонения сердца — любовь к Аллаху…', 1) +
+    ver('сегодня 09:05', 'Знай, что поклонение сердца — основа поклонения членов тела…', 0) + '</div>';
+  if (s.wb === 'check') return '<div class="vy-wb-h" data-h="wb">Проверка раздела <span>✕</span></div><div data-h="wbody">' +
+    '<div class="vy-card"><div class="h"><b>Пара 6</b></div>Проверьте числа: оригинал 3; перевод —.</div>' +
+    '<div class="vy-card"><div class="h"><b>Пара 2</b></div>Термин «упование». Проверьте по контексту перевод «упование».</div>' +
+    '<div class="vy-card"><div class="h"><b>Пара 7</b></div>Нет текста сноски [^3].</div>' +
+    '<div class="vy-card"><div class="h"><b>Пара 3</b></div>Незакрытый вопрос: ==?или «только ради Аллаха»?==</div></div>';
+  if (s.tab === 'fn') return '<div class="vy-wb-h" data-h="wb">Сноски рядом с абзацем</div>' +
+    '<div class="vy-card" data-h="fncard"><div class="h"><b>[^1]</b><span>к словам «членов тела»</span></div><div class="vy-field small">' + FN[0] + '</div>' +
+    '<div class="acts">' + vb('Применить', 'fn-apply', 'sm dark') + '<span class="vy-lbl" style="margin:0;align-self:center">Ctrl+Enter</span></div></div>' +
+    '<div class="vy-card"><div class="h"><b>[^2]</b><span>к слову «войско»</span></div><div class="vy-field small">' + FN[1] + '</div></div>' +
+    '<div style="margin-top:9px">' + vb('＋ Сноска', 'fn-add', 'sm') + '</div>';
+  if (s.tab === 'notes') return '<div class="vy-wb-h" data-h="wb">Заметки текущего абзаца · 1</div>' +
+    '<div class="vy-card" data-h="ncard"><div class="h"><b>Пара 2</b><span>Требует решения</span></div><div class="q">…упование на Него.</div>«Упование» или «уповать на Него»? Сверить с глоссарием.' +
+    '<div class="acts">' + vb('Отметить решённой', 'n-solve', 'sm') + vb('Изменить', 'n-edit', 'sm') + '</div></div>' +
+    '<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap">' + vb('Заметка к абзацу', 'n-add', 'sm') + vb('Все заметки книги…', 'n-all', 'sm') + '</div>';
+  if (s.tab === 'reader') return '<div class="vy-wb-h" data-h="wb">Для читателя <span>Расширить</span></div><div class="vy-rd" data-h="rd">' +
+    '<h6>Глава о поклонении сердца</h6><p>' + esc(TXT.ru[0]).replace('членов тела,', 'членов тела<sup>1</sup>,') + '</p><div class="fnx">1. ' + FN[0] + '</div>' +
+    '<p class="cur">' + esc(TXT.ru[1]) + '</p><p>' + esc(TXT.ru[2]) + '</p></div>';
+  if (s.tab === 'terms') return '<div class="vy-wb-h" data-h="wb">Термины в тексте</div>' +
+    '<div class="vy-term" data-h="term"><span class="k" lang="ar">التوكل</span> → <span class="y">упование</span><div class="vy-lbl" style="margin-top:5px">В переводе: «…надежда на Него и <span class="y">упование</span> на Него»</div>' +
+    '<div class="acts" style="margin-top:7px">' + vb('Здесь перевод подходит', 't-ok', 'sm') + '</div></div>' +
+    '<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap">' + vb('По разделу', 't-sec', 'sm') + vb('По книге', 't-book', 'sm') + vb('Глоссарий', 't-gloss', 'sm') + '</div>';
+  return grp('Переходы и проверка', 'g-steps', [rb('previous', 'r-prev', '', 'Предыдущая пара', 'dnav:-1'), rb('review', 'r-review', 'ok', 'Проверено и дальше', 'review'), rb('next', 'r-next', '', 'Следующая пара', 'dnav:1'),
+      rb('firstPending', 'r-first', '', 'К первой непроверенной'), rb('return', 'r-return', '', 'К началу пары'), rb('filter', 'r-filter', s.pending ? 'on' : '', 'Только непроверенные'), rb('unreview', 'r-unreview', '', 'Снять отметку проверки')],
+      '<p data-h="r-left">Осталось ' + left + ' из ' + TOTAL + '</p>') +
+    grp('Оформление текста', 'g-format', [rb('bold', 'r-b', '', 'Жирный (Ctrl+B)'), rb('italic', 'r-i', '', 'Курсив (Ctrl+I)'), rb('underline', 'r-u', '', 'Подчёркнутый (Ctrl+U)'), rb('heading', 'r-h', '', 'Заголовок'),
+      rb('quote', 'r-q', '', 'Цитата'), rb('list', 'r-list', '', 'Список'), rb('questionPhrase', 'r-qphrase', '', 'Заметка к фразе'), rb('moreInsert', 'r-insert', '', 'Другие вставки')]) +
+    grp('Заметки и сноски', 'g-notes', [rb('addNote', 'r-note', '', 'Заметка к абзацу'), rb('sectionNotes', 'r-secnotes', '', 'Заметки раздела'), rb('footnotes', 'r-fn', '', 'Сноски'), rb('addFootnote', 'r-addfn', '', '＋ Сноска')]) +
+    grp('Помощь при вычитке', 'g-help', [rb('ai', 'r-ai', '', 'Проверить абзац с ИИ…'), rb('compare', 'r-compare', '', 'Сравнить две модели…'), rb('chapterCheck', 'r-check', '', 'Проверить раздел…'), rb('dictionary', 'r-gloss', '', 'Глоссарий книги…'), rb('split', 'r-split', '', 'Разделить пару')]) +
+    grp('Вид текста', 'g-view', [rb('marks', 'r-marks', s.marks ? '' : 'on', s.marks ? 'Скрыть метки' : 'Показать метки'), rb('links', 'r-links', s.links ? 'on' : '', 'Скрыть связи абзацев')]) +
+    vb('Ещё ▾', 'r-more', 'sm vy-rmore' + (s.menu === 'work' ? ' on' : ''), 'menu:work');
+}
+function ver(head, text, both) {
+  return '<div class="vy-ver"><div class="h"><span>' + head + '</span></div><div class="t">' + esc(text) + '</div><div class="acts">' + vb('Сравнить с файлом', 'v-cmp', 'sm') + (both ? vb('Восстановить в редакторе', 'v-back', 'sm') : '') + '</div></div>';
+}
+function rail(s) {
+  var tabs = [['actions', 'actions', 'Действия'], ['fn', 'footnotes', 'Сноски'], ['notes', 'notes', 'Заметки'], ['reader', 'book-open', 'Для читателя'], ['terms', 'dictionary', 'Термины']];
+  var h = '<aside class="vy-rail" data-h="rail"><div class="vy-tabs" data-h="tabs">';
+  tabs.forEach(function (t) {
+    var on = s.wb ? (s.wb === 'note' ? t[0] === 'notes' : t[0] === 'actions') : s.tab === t[0];
+    h += '<span class="tb' + (on ? ' on' : '') + '" data-h="tab-' + t[0] + '" data-act="tab:' + t[0] + '" title="' + t[2] + '">' + ic(t[1]) + (t[0] === 'terms' && s.terms ? '<small>1</small>' : '') + '</span>';
+  });
+  return h + '<span class="x" data-h="rclose" data-act="rail" title="Закрыть панель">→</span></div><div class="vy-rbody" data-h="rbody">' + railBody(s) + '</div></aside>';
+}
+
+/* ── меню и всплывашки ── */
+var MENUS = {
+  file: ['file', [['Папка с оригиналом и переводом…', 'mi-folder'], ['Репозиторий GitHub…', 'mi-gh'], ['Книга…', 'mi-book'], ['Один файл…', 'mi-one'], ['Открыть «' + BOOK + '»', 'mi-reopen'], '-', ['Новый раздел', 'mi-new'], ['Новая группа', 'mi-group'], ['Сохранить и закрыть', 'mi-close']]],
+  view: ['view', [['Показать результат под текстом', 'mi-result'], ['Скрыть шапки окон', 'mi-heads'], '-', ['Добавить окно…', 'mi-slot']]],
+  more: ['more', [['Настройки ИИ…', 'mi-aiset'], ['Опубликовать в библиотеку…', 'mi-publish'], ['Черновики и история…', 'mi-history'], ['Перенести старые отметки проверки…', 'mi-migrate'], ['Автосохранение: включено', 'mi-auto'],
+    ['Заметки книги…', 'mi-booknotes'], ['Глоссарий книги…', 'mi-gloss2'], ['Проверить раздел…', 'mi-check2'], ['Что учитывать в сверке…', 'mi-rules2'], '-', ['#Ctrl+S — сохранить · Ctrl+F — найти · Ctrl+Z — отменить', 'mi-keys']]],
+  work: ['w-work', [['К началу пары', 'mi-return'], ['Скрыть связи абзацев', 'mi-links'], ['Только непроверенные', 'mi-pending'], ['К первой непроверенной', 'mi-first'], ['Снять отметку проверки', 'mi-unreview'],
+    ['Заметки этого раздела…', 'mi-secnotes'], ['Все заметки книги…', 'mi-allnotes'], '-', ['Проверить абзац с ИИ…', 'mi-ai'], ['Сравнить две модели…', 'mi-compare'], ['Глоссарий книги…', 'mi-gloss'], ['Проверить раздел…', 'mi-check'], '-',
+    ['Разделить пару по курсорам', 'mi-split'], ['Отменить разделение пары', 'mi-unsplit'], ['Что учитывать в сверке…', 'mi-rules'], ['Снять все отметки в разделе', 'mi-reset']]],
+  status: ['status', [['!todo', 'mi-todo'], ['!draft', 'mi-draft'], ['!review', 'mi-review'], ['!verified', 'mi-verified']]],
+  section: ['section', [['Переименовать файлы раздела…', 'mi-rename'], ['Разделить по текущему абзацу…', 'mi-splitsec']]],
+  item: ['it-dots1', [['Поднять уровень', 'mi-up'], ['Понизить уровень', 'mi-down'], ['Переместить выше', 'mi-higher'], ['Переместить ниже', 'mi-lower'], ['Удалить раздел…', 'mi-del', 'danger']]]
+};
+function menu(s) {
+  var m = MENUS[s.menu]; if (!m) return '';
+  var at = s.menu === 'work' && s.rail ? 'r-more' : m[0];
+  return '<div class="vy-menu" data-h="menu" data-at="' + at + '">' + m[1].map(function (x) {
+    if (x === '-') return '<hr>';
+    if (x[0].charAt(0) === '#') return '<div class="lbl" data-h="' + x[1] + '">' + x[0].slice(1) + '</div>';
+    if (x[0].charAt(0) === '!') { var k = x[0].slice(1); return '<div class="mi' + (k === s.status ? ' on' : '') + '" data-h="' + x[1] + '"><i class="dot" style="background:' + STC[k] + '"></i>' + STN[k] + '</div>'; }
+    return '<div class="mi' + (x[2] ? ' ' + x[2] : '') + '" data-h="' + x[1] + '">' + x[0] + '</div>';
+  }).join('') + '</div>';
+}
+function over(s) { return menu(s) + (s.va && s.vconfirm ? vconfirm(s) : '') + (s.toast ? '<div class="vy-toast" data-h="toast">' + s.toast + '</div>' : ''); }
+function desk(s) {
+  var body = '<div class="vy-body' + (s.side && !s.mode ? '' : ' no-side') + (s.rail && s.mode !== 'match' && s.mode !== 'rows' ? ' rail' : '') + '">' +
+    (s.side && !s.mode ? side(s) : '') + main(s) + (s.rail && s.mode !== 'match' && s.mode !== 'rows' ? rail(s) : '') + '</div>';
+  return top(s) + body + over(s);
+}
+/* меню — под своей кнопкой, не вылезая за окно */
+function placeMenu() {
+  var m = win.querySelector('.vy-menu'); if (!m) return;
+  var a = win.querySelector('[data-h="' + m.dataset.at + '"]'); if (!a) return;
+  var w = win.getBoundingClientRect(), r = a.getBoundingClientRect();
+  var x = r.left - w.left, y = r.bottom - w.top + 4;
+  if (x + m.offsetWidth > w.width - 6) x = r.right - w.left - m.offsetWidth;
+  if (y + m.offsetHeight > w.height - 6) y = Math.max(6, r.top - w.top - m.offsetHeight - 4);
+  m.style.left = Math.max(6, x) + 'px'; m.style.top = Math.max(6, Math.min(y, w.height - m.offsetHeight - 6)) + 'px';
+}
+
+/* ───────── телефон ───────── */
+var PANELS = { menu: 'Вычитка', tools: 'Инструменты', settings: 'Настройки', open: 'Открыть', chapters: 'Разделы', articles: 'Статьи на вычитку', remarks: 'Замечания' };
+function ib(icon, h, act, title) { return '<span class="ph-ib" data-h="' + h + '"' + (act ? ' data-act="' + act + '"' : '') + ' title="' + title + '">' + ic(icon) + '</span>'; }
+function isArticle(s) { return s.pm === 'read' || s.pm === 'remark' || s.pm === 'edit'; }
+function phCap(s) {
+  var info = (s.pc + 1) + ' / ' + TOTAL;
+  if (s.ask) info += ' · ! 1';
+  info += ' · ✓ ' + s.prv.length + '/' + TOTAL;
+  if (s.lock) info += ' · оригинал закреплён';
+  if (s.psave) info += ' · ' + s.psave;
+  return info;
+}
+function phHead(s) {
+  var title, cap, prog = '', fnb = '', zone = s.zone === 'head' && s.pm === 'book';
+  if (PANELS[s.pm]) { title = PANELS[s.pm]; cap = s.pm === 'settings' ? 'Видимость, шрифты и зона удержания' : 'Выберите действие'; }
+  else if (s.pm === 'fn') { title = 'Сноска 1'; cap = 'Сноска 1 · к абзацу 1 / ' + TOTAL; fnb = '<span class="ph-tb" data-h="p-fnb">Сноска 2 →</span>'; }
+  else if (s.pm === 'remark') { title = 'Замечание к абзацу 2'; cap = '«' + ART.p[1].slice(0, 34) + '…»'; }
+  else if (isArticle(s)) { title = ART.title; cap = (s.sel + 1) + ' / ' + ART.p.length + ' · ✎ ' + ART.rem.length + (s.answered ? '' : ' · ждут ответа ' + ART.rem.length); }
+  else {
+    title = s.pc === 0 ? 'Глава о поклонении сердца' : 'Виды поклонения сердца'; cap = phCap(s);
+    prog = '<div class="prog" data-h="p-prog"><i style="width:' + (s.prv.length / TOTAL * 100) + '%"></i></div>';
+    if (s.pc === 0) fnb = '<span class="ph-tb" data-h="p-fnb">Сноски 2</span>';
+  }
+  return '<div class="ph-head" data-h="p-head">' + ib('ph-articles', 'p-art', '', 'Статьи на вычитку') +
+    '<div class="ph-ttl' + (zone ? ' zone' : '') + '" data-h="p-ttl"' + (zone ? ' data-act="hold"' : '') + '><h4>' + esc(title) + '</h4><div class="cap" data-h="p-cap">' + esc(cap) + '</div>' + prog + '</div>' +
+    fnb + ib('ph-sections', 'p-sec', '', 'Разделы книги') + ib('ph-more', 'p-more', '', 'Меню вычитки') + '</div>';
+}
+function entries(list) {
+  return list.map(function (x) {
+    if (x.charAt(0) === '#') return '<div class="ph-grp">' + esc(x.slice(1)) + '</div>';
+    var dim = x.charAt(0) === '~'; if (dim) x = x.slice(1);
+    return '<div class="ph-en' + (dim ? ' dim' : '') + '">' + esc(x) + '</div>';
+  }).join('');
+}
+function choice(list, on, h, act) { return '<div class="ph-ch" data-h="' + h + '">' + list.map(function (x, k) { return '<span class="' + (k === on ? 'on' : '') + '"' + (act ? ' data-act="' + act + ':' + k + '"' : '') + '>' + x + '</span>'; }).join('') + '</div>'; }
+var THEMES = ['light', 'sepia', 'dusk', 'night'];
+function settings(s) {
+  var z = { btn: 0, head: 1, left: 2, right: 3 }[s.zone];
+  return '<div class="ph-list ph-set" data-h="p-list">' +
+    '<div data-h="p-theme"><h6>Тема</h6>' + choice(['Светлая', 'Сепия', 'Сумерки', 'Ночная'], THEMES.indexOf(s.theme), 'p-themes', 'theme') + '</div>' +
+    '<div data-h="p-svcset"><h6>Служебные строки</h6>' + choice(['Скрыть', 'Показать'], s.psvc ? 1 : 0, 'p-svcs') + '</div>' +
+    '<div data-h="p-vis"><h6>Когда виден оригинал</h6><div class="ph-sl">Видимость русского <i style="--v:22%"></i></div><div class="ph-sl">Видимость арабского <i style="--v:92%"></i></div></div>' +
+    '<div data-h="p-zone"><h6>Где удерживать оригинал</h6>' + choice(['Кнопка у стрелок', 'Заголовок', 'Полоса слева', 'Полоса справа'], z, 'p-zones') + '<div class="ph-sl">Ширина полосы <i style="--v:45%"></i></div></div>' +
+    '<div data-h="p-fonts"><h6>Арабский текст</h6>' + choice(['Насх', 'Амири'], 1, 'p-arf') + '<h6>Русский текст</h6>' + choice(['Книжный', 'Простой'], 0, 'p-ruf') + '</div></div>';
+}
+function card(r) {
+  var where = r.gen ? 'ко всей статье' : 'абзац ' + (r.at + 1);
+  var about = r.gen ? '' : '<div class="q">«' + esc(ART.p[r.at].slice(0, 38)) + '…»</div>';
+  var th = r.th ? '<div class="c">' + r.th[0] + ' Claude: ' + esc(r.th[1]) + '</div>' : '';
+  return '<div class="ph-card" data-h="p-card' + r.n + '"><div class="m">№ ' + r.n + ' · ' + REMST[r.st] + ' · ' + where + '</div>' + about + '<div class="t">' + esc(r.text) + '</div>' + th +
+    '<div class="acts">' + REMACT[r.st].map(function (a) { return '<span>' + a + '</span>'; }).join('') + '</div></div>';
+}
+function reading(s) {
+  var h = '<div class="ph-read" data-h="p-text"><h5>' + ART.title + '</h5>';
+  ART.p.forEach(function (t, k) {
+    var txt = esc(t);
+    if (k === 1 && s.wsel) txt = txt.replace('пробежать главу целиком', '<span class="wsel" data-h="p-wsel">пробежать главу целиком</span>');
+    h += '<p class="' + (k === s.sel ? 'sel' : '') + '" data-h="p-par' + k + '">' + txt + '</p>';
+    if (s.answered) ART.rem.forEach(function (r) { if (!r.gen && r.at === k) h += card(r); });
+  });
+  return h + '</div>';
+}
+function kb() {
+  var rows = ['йцукенгшщзх', 'фывапролджэ', 'ячсмитьбю'];
+  return '<div class="ph-kb" aria-hidden="true">' + rows.map(function (r) { return '<div>' + r.split('').map(function (c) { return '<span>' + c + '</span>'; }).join('') + '</div>'; }).join('') +
+    '<div><span>?123</span><span>,</span><span class="sp"></span><span>.</span><span>⏎</span></div></div>';
+}
+function phBody(s) {
+  if (s.pm === 'settings') return settings(s);
+  if (s.pm === 'menu') return '<div class="ph-list" data-h="p-list">' + entries(['Сохранить сейчас · всё сохранено', 'Проверено ' + s.prv.length + ' из ' + TOTAL + ' · осталось ' + (TOTAL - s.prv.length) + ' · к первой непроверенной', 'Абзацы раздела', 'Только непроверенные', 'Заметки этой пары', 'Заметки и ответы…', 'Инструменты вычитки…', 'Открыть другую книгу…', 'Оформление и зона удержания']) + '</div>';
+  if (s.pm === 'tools') return '<div class="ph-list" data-h="p-list">' + entries(['Проверить пару с ИИ', 'Сравнить два перевода ИИ', 'Сопоставление абзацев', 'Пары строками', 'Предложить пары с ИИ', 'Глоссарий', 'Черновики и история', 'Перенести старые отметки проверки', 'Найти и заменить', 'Проверить раздел', 'Настройки ИИ и ключа', 'Полная вычитка · все инструменты']) + '</div>';
+  if (s.pm === 'open') return '<div class="ph-list" data-h="p-list">' + entries(['#Перевод книг', 'Вернуться к последней книге', 'Открыть папку перевода', 'Открыть книгу с book.json', 'Открыть отдельный Markdown', 'Подключить GitHub', '#Вычитка статей', 'Статьи на вычитку (GitHub)', 'Статья из файла на телефоне']) + '</div>';
+  if (s.pm === 'chapters') return '<div class="ph-list" data-h="p-list">' + entries(SECS.map(function (x) { return x[0] + ' · ' + x[1]; })) + '</div>';
+  if (s.pm === 'articles') return '<div class="ph-list" data-h="p-list">' + entries(['← К переводу книги', '● ' + ART.title, 'Зачем вести тетрадь', 'О пользе черновиков', '#Министатьи', 'Сколько читать в день']) + '</div>';
+  if (s.pm === 'remarks') return '<div class="ph-list" data-h="p-list"><div class="ph-en" data-h="p-acc">✓ Принять все учтённые (1)</div><div class="ph-en" data-h="p-gen">＋ Общее замечание ко всей статье</div>' + card(ART.rem[0]) + card(ART.rem[1]) + '</div>';
+  if (s.pm === 'read') return reading(s);
+  if (s.pm === 'remark') return reading(s) + '<div class="ph-remark" data-h="p-rem"><small>Замечание к абзацу 2</small>Слишком длинно. Разбить на два предложения.<span class="cur" style="display:inline-block;width:2px;height:1.1em;background:var(--p-accent);vertical-align:-0.18em"></span></div>';
+  if (s.pm === 'edit') return '<div class="ph-body"><div class="ph-txt" data-h="p-text"><div class="tx">' + esc(ART.p[s.sel]) + '<span class="cur"></span></div></div></div>';
+  /* книга: пара за парой; сноска — в том же поле */
+  var p = PAIRS[s.pc], peek = (s.hold || s.lock) && s.pm === 'book', rv = s.prv.indexOf(s.pc) >= 0 && s.pm === 'book';
+  var ru = s.pm === 'fn' ? esc(FN[0]) : p.ru.filter(function (t) { return !/^## /.test(t); }).map(esc).join('<br><br>');
+  if (s.pm === 'book' && s.pc === 0) ru = ru.replace('членов тела,', 'членов тела<span class="ph-fn">[^1]</span>,').replace('его войско.', 'его войско<span class="ph-fn">[^2]</span>.');
+  var ar = p.ar.filter(function (t) { return !/^## /.test(t); }).map(esc).join('<br>');
+  var strip = function (k) { return s.zone === k && s.pm === 'book' ? '<div class="ph-strip ' + (k === 'left' ? 'l' : 'r') + '" data-h="p-strip" data-act="hold">удерживайте</div>' : ''; };
+  var svc = s.psvc && s.pm === 'book' ? '<div class="ph-svc" data-h="p-svc">' + esc(s.pc === 0 ? '<!-- s001 --> <!-- vychitka-reviewed s001 ' + HASH[0] + ' -->' : '<!-- vychitka-reviewed ' + HASH[s.pc] + ' -->') + '</div>' : '';
+  return '<div class="ph-body">' + svc + '<div class="ph-txt' + (rv ? ' rev' : '') + '" data-h="p-text">' + strip('left') + '<div class="tx' + (peek ? ' fade' : '') + '">' + ru + '<span class="cur"></span></div>' + strip('right') +
+    (peek ? '<div class="ph-ar" lang="ar" data-h="p-orig">' + ar + '</div>' : '') + '</div></div>';
+}
+function phBottom(s) {
+  if (PANELS[s.pm]) return '<div class="ph-foot" data-h="p-done"><div>К переводу</div></div>';
+  var arr = function (d, h) { return '<span class="ph-nb arr" data-h="' + h + '" data-act="pnav:' + d + '">' + (d < 0 ? '‹' : '›') + '</span>'; };
+  var nb = function (t, h, cls, act) { return '<span class="ph-nb grow' + (cls ? ' ' + cls : '') + '" data-h="' + h + '"' + (act ? ' data-act="' + act + '"' : '') + '>' + t + '</span>'; };
+  var all = s.answered ? 'Ответы: 3' : 'Все замечания ' + ART.rem.length;
+  if (s.pm === 'read') return '<div class="ph-nav" data-h="p-nav">' + arr(-1, 'p-prev') + nb('✎ Замечание', 'p-rem', 'sm') + arr(1, 'p-next') + nb('Править', 'p-edit', 'sm') + nb(all, 'p-all', 'sm') + '</div>';
+  if (s.pm === 'remark') return '<div class="ph-nav" data-h="p-nav">' + arr(-1, 'p-prev') + nb('✓ Готово', 'p-ready', 'sm done') + arr(1, 'p-next') + nb('Править', 'p-edit', 'sm') + nb(all, 'p-all', 'sm') + '</div>';
+  if (s.pm === 'edit') return '<div class="ph-nav" data-h="p-nav">' + arr(-1, 'p-prev') + nb('✎ Замечание', 'p-rem', 'sm') + arr(1, 'p-next') + nb(all, 'p-all', 'sm') + nb('К чтению', 'p-read', 'sm') + '</div>';
+  var rv = s.prv.indexOf(s.pc) >= 0;
+  var review = s.pm === 'fn' ? nb('← К абзацу', 'p-back') : nb(s.group ? 'Всю связку?' : rv ? '✓ Проверено' : 'Проверено', 'p-review', rv || s.group ? 'done' : '', 'preview');
+  var orig = s.zone === 'btn' ? '<span class="ph-nb grow hold' + (s.lock ? ' on' : '') + '" data-h="p-ob" data-act="hold">' + (s.lock ? ic('ph-lock') : '') + 'Оригинал</span>' : '';
+  return '<div class="ph-nav" data-h="p-nav">' + arr(-1, 'p-prev') + review + arr(1, 'p-next') + orig + '</div>';
+}
+function phone(s) {
+  return '<div class="ph-stage"><div class="ph-dev" data-h="p-dev"><div class="ph-scr t-' + s.theme + '"><div class="ph-status"><span>9:41</span><span>▮▮▮ 86%</span></div>' +
+    phHead(s) + phBody(s) + phBottom(s) + (s.kb ? kb() : '') + (s.ptoast ? '<div class="ph-toast" data-h="p-toast">' + s.ptoast + '</div>' : '') + '</div></div></div>';
+}
+
+/* ───────── схемы ───────── */
+function flow(s) {
+  var foot = s.cmds
+    ? '<ul class="dg-cmds" data-h="cmds"><li><code>vychitka-sync status</code> — как дела: когда отправлено, когда подтянуто</li><li><code>vychitka-sync pause 60</code> — пауза на 60 минут</li><li><code>vychitka-sync resume</code> — снять паузу</li></ul>'
+    : '<p class="dg-foot">Книга одна. Её копии в папке, в GitHub и на телефоне сходятся сами — кнопок «загрузить» и «отправить» нет.</p>';
+  return '<div class="dg"><div class="dg-row">' +
+    '<div data-h="pc"><div class="dg-h">💻 Компьютер</div><div class="dg-box main"><small>папка книги на диске</small><ul><li>окно «Вычитка» — правите здесь</li><li>сохраняет само, через полторы секунды тишины</li><li data-h="pcsvc">служба <code>vychitka-sync</code> отправляет и забирает</li></ul></div></div>' +
+    '<div class="dg-arrow' + (s.dir === 'down' ? ' on' : '') + '" data-h="a1"><span>через ~15 с тишины — в GitHub; обратно — каждые 30 с</span><i>⇄</i></div>' +
+    '<div data-h="gh"><div class="dg-h">☁ GitHub</div><div class="dg-box"><small>копия в интернете</small><ul><li>репозиторий книги</li><li>репозиторий «На вычитку» — статьи</li></ul></div></div>' +
+    '<div class="dg-arrow' + (s.dir === 'up' ? ' on' : '') + '" data-h="a2"><span>сохраняет через 20 с и при сворачивании; берёт свежее при открытии</span><i>⇄</i></div>' +
+    '<div data-h="ph"><div class="dg-h">📱 Телефон</div><div class="dg-box"><small>приложение «Вычитка» 0.9</small><ul><li>перевод книги — пара за парой</li><li>статьи на вычитку — замечания</li></ul></div></div>' +
+    '</div>' + foot + '</div>';
+}
+function files() {
+  return '<div class="dg"><div class="dg-files"><ul class="dg-tree" data-h="tree">' +
+    '<li>📁 ' + BOOK + '</li><li class="l2" data-h="f-src">📁 source <em>оригинал</em></li><li class="l3">390-393.md</li><li class="l3">394-396.md</li>' +
+    '<li class="l2" data-h="f-tr">📁 translation <em>перевод</em></li><li class="l3">390-393.md</li><li class="l3">394-396.md</li>' +
+    '<li class="l2" data-h="f-var">📁 variants <em>другие варианты</em></li><li class="l3">390-393 chatgpt.md</li>' +
+    '<li class="l2" data-h="f-notes">📄 vychitka-notes.json <em>заметки, глоссарий</em></li></ul>' +
+    '<figure class="dg-file" data-h="f-file"><h4>translation/390-393.md</h4><pre>' +
+    '<span class="meta" data-h="f-meta">---\ntitle: Виды поклонения сердца\nstatus: draft\n---</span><span> </span><span>## Глава о поклонении сердца</span><span> </span>' +
+    '<span>' + esc(TXT.ru[0].slice(0, 58)) + '…</span><span> </span><span class="svc" data-h="f-rev">' + esc('<!-- vychitka-reviewed ' + HASH[1] + ' -->') + '</span><span>' + esc(TXT.ru[1].slice(0, 46)) + '…</span>' +
+    '</pre></figure></div><p class="dg-foot">Оригинал и перевод одного раздела — два файла с одинаковым именем в разных папках.</p></div>';
+}
+
+/* ───────── разделы и шаги ─────────
+   c — раздел, t — название, p — что это, d — строки «что нажать → что будет», tip — совет,
+   s — состояние макета, hl — что обвести (ключ data-h или CSS-селектор; несколько — кольцами). */
+var CH = ['Как всё устроено', 'Окно на компьютере', 'Разделы книги', 'Пары и «Сверка»', 'Проверка пар', 'Заметки и сноски', 'Помощь ИИ', 'Варианты и отличия', 'Сохранение и GitHub', 'Телефон: книга', 'Телефон: статьи'];
+var STEPS = [
+  /* 1. Как всё устроено */
+  { c: 0, t: 'Одна книга — три места', s: { v: 'flow' }, hl: ['pc', 'gh', 'ph'],
+    p: '«Вычитка» — это окно на компьютере и приложение на телефоне. Обе работают с одной и той же книгой. Сама книга лежит папкой на компьютере, её копия — в GitHub, ещё одна — на телефоне.',
+    d: [['Работаете за компьютером', 'правки сохраняются сами и уходят в GitHub, а оттуда — на телефон'], ['Работаете с телефона', 'правки уходят в GitHub, а оттуда — в папку на компьютере'], ['Кнопок «загрузить» и «отправить» нет', 'всё ходит само, ваше дело — только вычитывать']] },
+  { c: 0, t: 'С компьютера на телефон', s: { v: 'flow', dir: 'down' }, hl: ['pc', 'a1'],
+    p: 'Окно «Вычитки» записывает правку в файл книги через полторы секунды после того, как вы перестали печатать. Служба vychitka-sync ждёт ещё около 15 секунд тишины и отправляет всё в GitHub.',
+    d: [['Поправили абзац', 'через пару секунд правка уже в файле'], ['Прошло ещё ~15 секунд', 'служба отправила её в GitHub; рядом с кнопкой сохранения — ⟦✓ GitHub⟧'], ['Открыли приложение на телефоне', 'оно само берёт свежий текст из GitHub']],
+    tip: 'Ноутбук не обязан быть включён всё время — только пока служба не отправила последние правки. ⟦✓ GitHub⟧ значит: уже отправлено.' },
+  { c: 0, t: 'С телефона на компьютер', s: { v: 'flow', dir: 'up' }, hl: ['ph', 'a2'],
+    p: 'Телефон сохраняет сам: через 20 секунд после последней правки и сразу, когда вы сворачиваете приложение. Служба на компьютере забирает новое из GitHub каждые 30 секунд — и сразу, как только вы вернулись в окно «Вычитки».',
+    d: [['Поправили на телефоне и свернули', 'правка ушла в GitHub'], ['Сели за компьютер, открыли окно', 'служба подтянула правку, текст в окне обновился сам'], ['Окно перезапускать', 'не нужно']] },
+  { c: 0, t: 'Что лежит в папке книги', s: { v: 'files' }, hl: ['tree', 'f-file'],
+    p: 'Книга — обычная папка с текстовыми файлами .md. Оригинал и перевод одного раздела — два файла с одинаковым именем: один в папке source, другой в translation.',
+    d: [['⟦source/390-393.md⟧', 'арабский оригинал раздела'], ['⟦translation/390-393.md⟧', 'русский перевод того же раздела; сверху — название и статус'], ['⟦variants/⟧', 'другие варианты перевода, если есть'], ['⟦vychitka-notes.json⟧', 'заметки, глоссарий и настройки книги']],
+    tip: 'Отметка «пара проверена» тоже хранится в файле перевода — служебной строкой. Поэтому она видна и на телефоне. Подробнее — в разделе 9.' },
+
+  /* 2. Окно на компьютере */
+  { c: 1, t: 'Окно целиком', s: {}, hl: ['top', 'list', 'panes'],
+    p: 'Так выглядит «Вычитка» на компьютере. Она открывается в браузере Chrome и работает с папкой книги прямо на диске.',
+    d: [['Сверху', 'открыть книгу, найти, режимы «Фокус» и «Сверка», сохранить'], ['Слева', 'список разделов книги'], ['Посередине', 'арабский оригинал и русский перевод — пара за парой'], ['Справа, по кнопке ⟦@panel-right⟧', '«Панель»: все действия значками, сноски, заметки']] },
+  { c: 1, t: 'Верхняя строка', s: { sync: 'ok' }, hl: 'top',
+    p: 'Главные кнопки окна. Они на месте, какой бы раздел ни был открыт.',
+    d: [['⟦@panel-left⟧', 'спрятать или показать список разделов'], ['⟦Файл ▾⟧', 'открыть книгу: папку, GitHub, книгу читалки или один файл'], ['⟦@search⟧ или ⟪Ctrl+F⟫', 'найти слово; ⟪Ctrl+H⟫ — найти и заменить'], ['⟦Вид ▾⟧', 'показать результат под текстом, скрыть шапки окон, добавить окно'], ['⟦Фокус⟧ и ⟦Сверка⟧', 'два рабочих режима — разделы 5 и 4'], ['⟦@save⟧ и ⟦✓ GitHub 14:32⟧', 'сохранить сейчас; как дела у отправки в GitHub'], ['⟦Ещё ▾⟧', 'настройки ИИ, история версий, автосохранение и прочее']] },
+  { c: 1, t: 'Шапка раздела', s: {}, hl: '[data-h="head"],[data-h="secprog"]',
+    p: 'Над текстом — название открытого раздела, его страницы и статус.',
+    d: [['⟦● Черновик ▾⟧', 'статус раздела — раздел 3, шаг 4'], ['⟦Раздел ▾⟧', 'переименовать файлы раздела или разделить его'], ['⟦Заметки⟧', 'все заметки этого раздела'], ['«Проверено 1 из 8 · осталось 7»', 'нажмите «осталось» — откроется первая непроверенная пара']] },
+  { c: 1, t: 'Оригинал и перевод рядом', s: {}, hl: 'panes',
+    p: 'Слева арабский оригинал, справа русский перевод. Печатать можно в обоих окнах, как в обычном редакторе. Абзацы стоят парами: абзац оригинала — и напротив его перевод.',
+    d: [['Щёлкнули в абзац', 'его пара стала текущей — её обводит пунктир'], ['⟪Alt+↑⟫ / ⟪Alt+↓⟫', 'к предыдущей / следующей паре'], ['Серые плашки ⟦`<!-- ص: 391 -->⟧', 'номер страницы печатного издания; стоят только в оригинале'], ['⟦`## …⟧ в начале строки', 'заголовок']],
+    tip: 'В макете можно щёлкнуть по любой паре — она станет текущей.' },
+  { c: 1, t: 'Номера пар посередине', s: {}, hl: '[data-h^="num"]',
+    p: 'Узкая колонка между окнами — номера пар. Пунктирная линия под номером показывает, какой кусок перевода к какому месту оригинала относится, даже когда абзацы разной длины.',
+    d: [['Номер в рамке', 'текущая пара'], ['⟦Работа ▾⟧ → «Скрыть связи абзацев»', 'убрать линии, если мешают'], ['В «Панели» — ⟦@links⟧', 'то же самое одной кнопкой']] },
+  { c: 1, t: 'Полоса над текстом', s: {}, hl: 'work',
+    p: 'Здесь — действия с текущей парой. Слева написано, какая пара открыта. Пока «Панель» закрыта, кнопки стоят прямо здесь.',
+    d: [['⟦←⟧ ⟦→⟧', 'к предыдущей / следующей паре'], ['⟦✓ →⟧', 'отметить пару проверенной и перейти к следующей'], ['⟦Заметка к абзацу⟧', 'записать вопрос или мысль к этой паре'], ['⟦Сноски⟧ / ⟦＋ Сноска⟧', 'сноски абзаца / новая сноска'], ['⟦Скрыть метки⟧', 'спрятать служебные строки в тексте'], ['⟦Работа ▾⟧', 'остальное: ИИ, глоссарий, разделить пару…']],
+    tip: 'Попробуйте прямо в макете: ⟦✓ →⟧ отмечает пару и переходит дальше, ⟦←⟧ ⟦→⟧ листают, ⟦Работа ▾⟧ открывает меню.' },
+  { c: 1, t: '«Панель» справа', s: { rail: 1 }, hl: ['panel', 'rail'],
+    p: 'Кнопка ⟦@panel-right⟧ открывает «Панель». В ней те же действия, только значками и по группам, а ещё вкладки со сносками и заметками. Подведите мышь к значку — всплывёт подсказка.',
+    d: [['⟦@actions⟧ «Действия»', 'переходы, оформление, заметки, помощь'], ['⟦@footnotes⟧ «Сноски»', 'текст сносок текущего абзаца — можно править'], ['⟦@notes⟧ «Заметки»', 'заметки к этой паре'], ['⟦@book-open⟧ «Для читателя»', 'как перевод увидит читатель библиотеки'], ['⟦@dictionary⟧ «Термины»', 'термины глоссария в этой паре'], ['⟦→⟧ в углу или снова ⟦@panel-right⟧', 'закрыть «Панель»']],
+    tip: 'Вкладки в макете нажимаются.' },
+  { c: 1, t: 'Значки «Действий»', s: { rail: 1 }, hl: 'rbody',
+    p: 'Что значит каждый значок во вкладке «Действия» — сверху вниз, по группам.',
+    d: [['⟦@previous⟧ ⟦@review⟧ ⟦@next⟧', 'назад · проверено и дальше · вперёд'], ['⟦@firstPending⟧ ⟦@return⟧ ⟦@filter⟧ ⟦@unreview⟧', 'к первой непроверенной · к началу пары · только непроверенные · снять отметку'], ['⟦@bold⟧ ⟦@italic⟧ ⟦@underline⟧ ⟦@heading⟧ ⟦@quote⟧ ⟦@list⟧', 'жирный · курсив · подчёркнутый · заголовок · цитата · список'], ['⟦@questionPhrase⟧ ⟦@moreInsert⟧', 'заметка к выделенным словам · другие вставки'], ['⟦@addNote⟧ ⟦@sectionNotes⟧ ⟦@footnotes⟧ ⟦@addFootnote⟧', 'заметка к абзацу · заметки раздела · сноски · новая сноска'], ['⟦@ai⟧ ⟦@compare⟧ ⟦@chapterCheck⟧ ⟦@dictionary⟧ ⟦@split⟧', 'проверить абзац с ИИ · сравнить две модели · проверить раздел · глоссарий · разделить пару'], ['⟦@marks⟧ ⟦@links⟧', 'скрыть метки · скрыть связи абзацев']] },
+
+  /* 3. Разделы книги */
+  { c: 2, t: 'Открыть книгу', s: { menu: 'file' }, hl: 'menu',
+    p: 'Книгу открывают через ⟦Файл ▾⟧. Окно помнит последнюю книгу: в следующий раз хватит строки «Открыть «пример-книги»».',
+    d: [['«Папка с оригиналом и переводом…»', 'книга на этом компьютере — обычный способ'], ['«Репозиторий GitHub…»', 'книга прямо из GitHub, без папки на диске'], ['«Книга…»', 'книга библиотеки-читалки (с файлом book.json)'], ['«Один файл…»', 'один файл .md, без папок'], ['«Новый раздел» / «Новая группа»', 'добавить раздел из вставленного текста или группу разделов'], ['«Сохранить и закрыть»', 'закрыть книгу']],
+    tip: 'Когда браузер спросит разрешение на папку, нажмите «Разрешить»: без этого окно не сможет сохранять файлы.' },
+  { c: 2, t: 'Список разделов', s: {}, hl: 'items',
+    p: 'Слева — все разделы книги по порядку. Над названием — страницы оригинала, слева от него — цветная точка статуса.',
+    d: [['Щелчок по разделу', 'он открывается посередине'], ['Серая точка', 'не начато'], ['Оранжевая', 'черновик'], ['Синяя', 'на проверке'], ['Зелёная', 'проверено'], ['Пунктирный кружок', 'перевода ещё нет']] },
+  { c: 2, t: 'Фильтр и прогресс книги', s: {}, hl: '[data-h="filter"],[data-h="sprog"],[data-h="stat"]',
+    p: 'Над списком — поиск и общий прогресс по всей книге.',
+    d: [['Поле «Фильтр»', 'найти раздел по названию, страницам или статусу'], ['«Проверено: 1 из 6»', 'сколько разделов уже в статусе «Проверено»'], ['«+1 без перевода»', 'разделы, где есть только оригинал'], ['Цветная полоска', 'доли разделов по статусам'], ['«▸ Все статусы»', 'раскрыть, сколько разделов в каждом статусе']] },
+  { c: 2, t: 'Статус раздела', s: { menu: 'status' }, hl: ['status', 'menu'],
+    p: 'Статус показывает, на каком этапе раздел. Ставите его вы сами: нажмите на текущий статус в шапке раздела.',
+    d: [['«Не начато» → «Черновик» → «На проверке» → «Проверено»', 'выбор сразу сохраняется'], ['«Проверено» не ставится', 'пока в разделе есть вопрос ⟦`==?…==⟧ в тексте или заметка «Требует решения»']],
+    tip: 'Статус и отметки — разные вещи: отметка ✓ — про одну пару, статус — про весь раздел.' },
+  { c: 2, t: 'Меню ⋯ у раздела', s: { menu: 'item' }, hl: ['it-dots1', 'menu'],
+    p: 'У каждого раздела в списке справа есть ⟦⋯⟧ — порядок и уровень раздела.',
+    d: [['«Поднять уровень» / «Понизить уровень»', 'сделать раздел подразделом или вернуть'], ['«Переместить выше» / «ниже»', 'поменять порядок; порядок запоминается'], ['«Удалить раздел…»', 'удалить вместе с файлами — окно переспросит']],
+    tip: 'Переставляйте разделы, когда поле «Фильтр» пустое.' },
+  { c: 2, t: 'Разделить раздел', s: { menu: 'section' }, hl: ['section', 'menu'],
+    p: 'Раздел слишком большой? Поставьте курсор в абзац, с которого начнётся новая часть, и выберите ⟦Раздел ▾⟧ → «Разделить по текущему абзацу…».',
+    d: [['Этот абзац и всё после него', 'уйдут в новый раздел с меткой «…-2»'], ['Что до него', 'останется на месте'], ['«Переименовать файлы раздела…»', 'поменять метку раздела — имена его файлов']] },
+
+  /* 4. Пары и «Сверка» */
+  { c: 3, t: 'Что такое пара', s: {}, hl: 'pr1',
+    p: 'Пара — это абзац оригинала и его перевод. Обычно один к одному. Но бывает, что один арабский абзац переведён двумя русскими: это тоже одна пара — «связка».',
+    d: [['Абзацы идут по порядку', 'программа сама ставит их в пары'], ['Порядок где-то сбился', 'пары поправляют в режиме «Сверка»'], ['Пару закрепили явно', 'в файлах у неё появляется якорь ⟦`<!-- s005 -->⟧ — номер пары']] },
+  { c: 3, t: 'Режим «Сверка»', s: { mode: 'match' }, hl: 'mbar',
+    p: '⟦Сверка⟧ в верхней строке открывает режим, где видно, как абзацы разбиты на пары. Текущая пара — между двумя линиями, остальное бледнее.',
+    d: [['⟦Сопоставление⟧', 'пара за парой (этот вид)'], ['⟦@previous⟧ ⟦@next⟧', 'к предыдущей / следующей паре'], ['⟦Первая без связи⟧', 'найти абзац, у которого нет пары'], ['⟦Закрепить явно⟧', 'записать пару якорями, чтобы она больше не сбивалась'], ['⟦@exit⟧ справа', 'выйти из «Сверки»']] },
+  { c: 3, t: 'Границы пары', s: { mode: 'match' }, hl: '[data-h^="mside"]',
+    p: 'Над каждым окном написано, из каких абзацев состоит пара: «Абзацы 2 — 2». Поменяйте числа — пара возьмёт больше или меньше абзацев.',
+    d: [['В переводе «Абзацы 2 — 3»', 'в пару войдут два русских абзаца — получится связка'], ['⟦+ Абзац⟧ / ⟦−⟧', 'прибавить или убрать абзац с конца'], ['⟦Из выделения⟧', 'выделили мышью нужные абзацы — они и станут парой'], ['⟦↑⟧ ⟦↓⟧', 'сдвинуть пару вверх или вниз']] },
+  { c: 3, t: 'Пары строками', s: { mode: 'rows' }, hl: 'rows',
+    p: '⟦Пары строками⟧ показывает все пары таблицей: в строке — номер, оригинал, перевод и ✓, если пара проверена. Удобно пробежать глазами, нет ли сдвига.',
+    d: [['Строка', 'одна пара'], ['Нажали строку', 'эта пара открывается для правки'], ['⟦Сопоставление⟧', 'вернуться к обычному виду «Сверки»']] },
+  { c: 3, t: 'Пары с помощью ИИ', s: { mode: 'match' }, hl: ['m-ai', 'm-focus'],
+    p: '⟦Предложить пары с ИИ⟧ — ИИ сам предложит, какие абзацы друг другу соответствуют. Вы смотрите предложение и принимаете его или нет.',
+    d: [['Нужен ключ ИИ', 'его вводят в ⟦Ещё ▾⟧ → «Настройки ИИ…» — раздел 7'], ['⟦Работать в фокусе⟧', 'перейти из «Сверки» в «Фокус» на этой же паре']] },
+  { c: 3, t: 'Разделить пару', s: { menu: 'work' }, hl: '[data-h="mi-split"],[data-h="mi-unsplit"],[data-h="mi-rules"]',
+    p: 'В одну пару попали два разных места? Поставьте курсор в оригинале и в переводе туда, где должна начаться новая пара, и выберите ⟦Работа ▾⟧ → «Разделить пару по курсорам».',
+    d: [['«Разделить пару по курсорам»', 'из одной пары станет две'], ['«Отменить разделение пары»', 'вернуть как было'], ['«Что учитывать в сверке…»', 'сноски, линии ---, редакторские примечания: сопоставлять их или пропускать']] },
+
+  /* 5. Проверка пар */
+  { c: 4, t: 'Отметить пару проверенной', s: {}, hl: 'w-review',
+    p: 'Прочитали пару, всё верно — нажмите ⟦✓ →⟧. Пара станет зелёной, и сразу откроется следующая.',
+    d: [['⟦✓ →⟧', 'проверено и дальше'], ['Над текстом', 'счётчик «Проверено 2 из 8 · осталось 6»'], ['Отметка', 'записывается в файл перевода и видна на телефоне']],
+    tip: 'Нажмите ⟦✓ →⟧ в макете — увидите, как это выглядит.' },
+  { c: 4, t: 'Как видна проверенная пара', s: { rv: [0, 1], cur: 2 }, hl: '[data-h="pr0"],[data-h="pr1"]',
+    p: 'Проверенная пара — на светло-зелёном фоне, у края стоит ✓.',
+    d: [['Поправили текст проверенной пары', 'отметка снимается сама: изменённое надо проверить заново'], ['Меняли только служебные строки', 'отметка остаётся']] },
+  { c: 4, t: 'Только непроверенные', s: { rail: 1, pending: 1 }, hl: ['r-filter', 'r-first', 'r-left'],
+    p: 'Чтобы не пролистывать то, что уже проверено, включите фильтр. Он есть и в «Панели», и в ⟦Работа ▾⟧.',
+    d: [['⟦@filter⟧ «Только непроверенные»', 'стрелки перескакивают через проверенные пары'], ['⟦@firstPending⟧ «К первой непроверенной»', 'сразу к первой паре, которую ещё не проверяли'], ['«Осталось 7 из 8»', 'сколько пар раздела ещё не проверено']] },
+  { c: 4, t: 'Снять отметку', s: { menu: 'work' }, hl: ['mi-unreview', 'mi-reset'],
+    p: 'Отметили по ошибке? Отметку можно снять.',
+    d: [['«Снять отметку проверки»', 'с текущей пары (в «Панели» — ⟦@unreview⟧)'], ['«Снять все отметки в разделе»', 'со всех пар раздела сразу'], ['⟪Ctrl+Z⟫', 'отменить последнее действие']] },
+  { c: 4, t: 'Режим «Фокус»', s: { mode: 'focus' }, hl: 'pr1',
+    p: '⟦Фокус⟧ убирает всё лишнее: текущая пара — в светлой рамке, остальной текст бледнеет. Удобно вычитывать подряд, пару за парой.',
+    d: [['⟦✓ →⟧', 'проверено и следующая пара'], ['⟪Alt+↑⟫ / ⟪Alt+↓⟫', 'соседние пары'], ['⟪Esc⟫ или ⟦Выйти⟧', 'вернуться в обычный вид']] },
+  { c: 4, t: 'Полоса «Фокуса»', s: { mode: 'focus' }, hl: 'fbar',
+    p: 'Сверху в «Фокусе» написано, где вы, и стоят нужные кнопки.',
+    d: [['«Абзац 2 из 8 · по порядку · Не проверено»', 'номер пары, порядок обхода, отметка'], ['⟦Только непроверенные⟧', 'идти только по непроверенным'], ['⟦←⟧ ⟦✓ →⟧ ⟦→⟧', 'переходы и отметка'], ['⟦Сверка⟧', 'поправить границы этой пары'], ['⟦Работа ▾⟧ ⟦Заметки⟧', 'инструменты и заметки раздела'], ['⟦Сохранить⟧ ⟦Панель⟧ ⟦Выйти⟧', 'сохранить, открыть «Панель», выйти']],
+    tip: 'Когда все пары раздела проверены, «Фокус» скажет: «✓ Все пары этого раздела проверены» — можно переходить к следующему разделу.' },
+
+  /* 6. Заметки и сноски */
+  { c: 5, t: 'Заметка к абзацу', s: { rail: 1, wb: 'note' }, hl: 'rbody',
+    p: '⟦Заметка к абзацу⟧ — записать вопрос, сомнение или поручение к текущей паре. Сам текст книги не меняется. Заметка открывается в «Панели».',
+    d: [['Вверху', 'абзац оригинала и абзац перевода, к которым заметка'], ['Поле', 'комментарий, вопрос или поручение'], ['Флажок «Требует решения»', 'это открытый вопрос: раздел нельзя отметить «Проверено», пока не решите'], ['⟦Готово⟧', 'сохранить заметку']] },
+  { c: 5, t: 'Заметка к словам', s: { rail: 1, phrase: 1 }, hl: ['phrase', 'r-qphrase'],
+    p: 'Выделите слова в оригинале или переводе и нажмите ⟦@questionPhrase⟧ «Заметка к фразе» (группа «Оформление текста»). В карточке будут эти слова и поле для комментария.',
+    d: [['Слова с заметкой', 'подсвечены золотистым'], ['«Оставить пометку»', 'просто отметить слова, без текста']] },
+  { c: 5, t: 'Вопрос прямо в тексте', s: { qmark: 1, cur: 2 }, hl: 'qmark',
+    p: '⟦`==?…==⟧ — вопрос, вписанный прямо в перевод: два знака равенства, вопросительный знак, текст и снова два знака равенства. Его видно всем, кто открывает текст, — и на телефоне тоже.',
+    d: [['Жёлтая плашка в тексте', 'открытый вопрос'], ['Решили', 'просто удалите плашку'], ['Пока плашка есть', 'раздел нельзя отметить «Проверено»']] },
+  { c: 5, t: 'Где искать заметки', s: { rail: 1, tab: 'notes' }, hl: ['secnotes', 'tab-notes', 'rbody'],
+    p: 'Заметки собраны в трёх местах — от узкого к широкому.',
+    d: [['Вкладка ⟦@notes⟧ «Заметки»', 'заметки текущей пары; «Отметить решённой» закрывает вопрос'], ['⟦Заметки⟧ в шапке раздела', 'все заметки раздела'], ['⟦Ещё ▾⟧ → «Заметки книги…»', 'все заметки книги одним списком']] },
+  { c: 5, t: 'Сноски', s: { rail: 1, tab: 'fn', fn: 1, cur: 0 }, hl: ['fnref', 'rbody'],
+    p: 'Номер ⟦[^1]⟧ в тексте — сноска. Щёлкните по нему: во вкладке ⟦@footnotes⟧ «Сноски» появится её текст, и его можно править прямо там.',
+    d: [['Поправили текст сноски', 'нажмите ⟦Применить⟧ или ⟪Ctrl+Enter⟫'], ['⟦＋ Сноска⟧', 'курсор после слова → новая сноска со следующим номером'], ['⟪Ctrl+Z⟫ в тексте', 'отменить применённую правку сноски']],
+    tip: 'Сноски по умолчанию не участвуют в сопоставлении абзацев — им пара не нужна.' },
+  { c: 5, t: '«Для читателя» и «Термины»', s: { rail: 1, tab: 'reader', fn: 1, terms: 1 }, hl: ['tab-reader', 'tab-terms', 'rbody'],
+    p: 'Вкладка ⟦@book-open⟧ «Для читателя» показывает перевод так, как его увидит читатель библиотеки: с оформлением и раскрывающимися сносками. Правите слева — справа видно сразу.',
+    d: [['⟦@dictionary⟧ «Термины»', 'какие термины глоссария есть в этой паре и как их решено переводить; цифра на вкладке — сколько'], ['«Здесь перевод подходит»', 'отметить, что отступление от глоссария осознанное'], ['⟦Работа ▾⟧ → «Глоссарий книги…»', 'добавить или поправить термины']],
+    tip: 'Нажмите в макете на вкладку ⟦@dictionary⟧ — увидите, как выглядит термин.' },
+
+  /* 7. Помощь ИИ */
+  { c: 6, t: 'Ключ ИИ', s: { menu: 'more' }, hl: 'mi-aiset',
+    p: 'Чтобы работали кнопки ИИ, один раз откройте ⟦Ещё ▾⟧ → «Настройки ИИ…»: там вводится ключ и выбирается модель.',
+    d: [['Без ключа', 'всё остальное работает; не работают только кнопки ИИ'], ['На телефоне', '⟦@ph-more⟧ → «Инструменты вычитки…» → «Настройки ИИ и ключа»']] },
+  { c: 6, t: 'Проверить абзац, сравнить модели', s: { menu: 'work' }, hl: '[data-h="mi-ai"],[data-h="mi-compare"]',
+    p: 'Две кнопки ИИ для одной пары — в ⟦Работа ▾⟧ и в «Панели» (группа «Помощь при вычитке»).',
+    d: [['«Проверить абзац с ИИ…» ⟦@ai⟧', 'ИИ читает пару и пишет, где перевод неточен'], ['«Сравнить две модели…» ⟦@compare⟧', 'одну и ту же пару смотрят две модели — их ответы стоят рядом']] },
+  { c: 6, t: 'Проверить раздел', s: { rail: 1, wb: 'check' }, hl: 'rbody',
+    p: '⟦@chapterCheck⟧ «Проверить раздел…» проходит по всему разделу и собирает, что стоит посмотреть. Это обычная проверка: ИИ и ключ для неё не нужны.',
+    d: [['«Проверьте числа…»', 'в оригинале и переводе не совпали цифры'], ['«Термин …»', 'перевод термина расходится с глоссарием'], ['«Нет текста сноски…»', 'номер сноски есть, а текста нет'], ['«Незакрытый вопрос…»', 'в тексте остался ⟦`==?…==⟧']] },
+
+  /* 8. Варианты и отличия */
+  { c: 7, t: 'Варианты раздела', s: { vchips: 1 }, hl: 'vchips',
+    p: 'Вариант — другой перевод того же раздела: от ИИ, ваш прежний или новый слой правок от помощника в терминале. Файлы вариантов лежат в папке ⟦variants/⟧, например ⟦`390-393 слой 1.md⟧. Ярлыки вариантов открытого раздела видны в его шапке.',
+    d: [['⟦слой 1⟧', 'окно варианта откроется рядом с переводом'], ['Ярлык в рамке', 'это окно уже открыто'], ['⟦Вид ▾⟧ → «Добавить окно…» → Вариант', 'прежний путь, тоже работает']],
+    tip: 'Нажмите ⟦слой 1⟧ прямо в макете.' },
+  { c: 7, t: 'Чем вариант отличается', s: { va: 1, vchips: 1, side: 0 }, hl: ['v-count', '[data-h="ru0"] .box', '[data-h="va0"] .box'],
+    p: 'Окно варианта сравнивает свой текст с переводом. Сравниваются абзацы с их заголовками и определения сносок. Якоря, отметки «проверено», страницы и заметки не сравниваются и из варианта не переносятся.',
+    d: [['⟦Отличий: 4⟧', 'сколько мест различается'], ['Оранжевая полоса справа у абзаца', 'абзац отличается; полоса стоит в обоих окнах'], ['Красное зачёркнутое в переводе', 'что заменится'], ['Зелёное в варианте', 'что встанет вместо']],
+    tip: 'Если абзацы не сопоставить (нет общего якоря ⟦`<!-- sNNN -->⟧ или разное число абзацев), полоса прямо так и пишет. Такие места сравните глазами.' },
+  { c: 7, t: 'От отличия к отличию', s: { va: 1, vchips: 1, side: 0, vcur: 0 }, hl: ['v-nav', 'v-info'],
+    p: 'Стрелки в полосе ведут от отличия к отличию. Оригинал, перевод и вариант встают на одно место, и правку видно рядом с арабским текстом.',
+    d: [['⟦▸⟧ / ⟦◂⟧', 'следующее / предыдущее отличие'], ['Щелчок по абзацу с полосой', 'он тоже становится текущим отличием'], ['Строка под кнопками', 'что за место и что меняется: «основа → корень»']],
+    tip: 'Стрелки в макете нажимаются.' },
+  { c: 7, t: 'Принять или оставить моё', s: { va: 1, vchips: 1, side: 0, vcur: 0, rv: [0, 1, 2] }, hl: 'v-decide',
+    p: 'Решение — одной кнопкой. После неё отличие исчезает, и полоса переходит к следующему.',
+    d: [['⟦Принять⟧', 'текст варианта встаёт в перевод'], ['⟦Оставить моё⟧', 'ваш перевод остаётся, а вариант подстраивается под него'], ['Пара была «Проверено»', 'такой и остаётся: отметка переходит на новый текст'], ['⟪Ctrl+Z⟫ в окне перевода', 'отменить последнее решение целиком']],
+    tip: 'Нажмите ⟦Принять⟧ в макете: в переводе «основа» сменится на «корень».' },
+  { c: 7, t: 'Сноска — у своего абзаца', s: { va: 1, vchips: 1, side: 0, vcur: 1, fn: 1 }, hl: ['v-info', '.vy-fnd'], each: 1,
+    p: 'Определения сносок стоят в конце текста. Поэтому изменённая сноска показывается у абзаца, который на неё ссылается, рядом с его оригиналом.',
+    d: [['«сноска 2 · к абзацу 1»', 'какая сноска и где на неё ссылка'], ['Подчёркнутая ⟦[^2]⟧', 'ссылка на изменённую сноску, в обоих окнах'], ['⟦Принять⟧', 'новое определение встаёт в перевод, ссылка остаётся на месте']] },
+  { c: 7, t: 'Принять все и места с ⚠', s: { va: 1, vchips: 1, side: 0, vcur: 3 }, hl: ['v-flag', 'v-all'],
+    p: '⟦Принять все…⟧ переносит отличия разом, но сначала спрашивает. Места, где правка трогает арабский текст, ссылку на сноску, вопрос ⟦`==?…==⟧ или цифры, помечены ⚠ — их «Принять все» пропускает.',
+    d: [['⟦⚠ арабский текст⟧', 'посмотрите сами и решите кнопкой'], ['⟦Принять все (3)…⟧', 'спросит «Принять 3 отличия?» и перенесёт остальные одной правкой'], ['Передумали', '⟪Ctrl+Z⟫ отменяет «Принять все» целиком']],
+    tip: 'В макете можно нажать ⟦Принять все (3)…⟧ и посмотреть вопрос.' },
+  { c: 7, t: 'Причина правки, скрыть подсветку', s: { va: 1, vchips: 1, side: 0, vcur: 2 }, hl: ['v-why', 'v-hide'],
+    p: 'Помощник может записать в файле варианта, почему он так поправил. «Вычитка» показывает это у отличия, а в перевод не переносит.',
+    d: [['«Почему: …»', 'причина правки из файла варианта'], ['⟦`<!-- why: «лишь → только», решение автора -->⟧', 'так она записана в файле: отдельной строкой перед абзацем'], ['⟦✕⟧', 'спрятать подсветку этого варианта; ⟦Показать отличия⟧ вернёт её'], ['Всё решено', 'полоса пишет «✓ Совпадает с переводом»']] },
+
+  /* 9. Сохранение и GitHub */
+  { c: 8, t: 'Сохраняется само', s: { dirty: 1, sync: 'wait' }, hl: '[data-h="save"],[data-h="dirty"]',
+    p: 'Окно сохраняет само — через полторы секунды после того, как вы перестали печатать. Фиолетовая точка ⟦●⟧ значит: есть правка, которая ещё не записана.',
+    d: [['⟦●⟧ появилась', 'правка ещё не записана; нажмите на точку — покажет где'], ['⟦@save⟧ или ⟪Ctrl+S⟫', 'записать сразу, не дожидаясь'], ['⟦Ещё ▾⟧ → «Автосохранение: включено»', 'выключить или снова включить автосохранение']] },
+  { c: 8, t: 'Значок GitHub', s: { sync: 'ok' }, hl: 'sync',
+    p: 'Рядом с кнопкой сохранения — как дела у службы, которая отправляет книгу в GitHub. Подведите к значку мышь — подскажет, когда последний раз отправлено и подтянуто.',
+    d: [['⟦✓ GitHub⟧', 'всё отправлено и подтянуто'], ['⟦↑ GitHub…⟧', 'отправляет'], ['⟦GitHub: нет связи⟧', 'нет интернета; отправит, когда он появится'], ['⟦GitHub: конфликт⟧', 'одно место правили и тут, и на телефоне — шаг 4'], ['⟦GitHub: служба не работает⟧', 'служба остановилась, правки не уходят'], ['⟦GitHub: пауза⟧', 'отправка на паузе']] },
+  { c: 8, t: 'Правили и тут, и там', s: { toast: 'Слиты правки с другого устройства: ваш текст и чужой сохраняются вместе' }, hl: 'toast',
+    p: 'Поправили один абзац на компьютере, а другой — на телефоне? Ничего не теряется: правки разных абзацев складываются сами.',
+    d: [['Разные абзацы', 'сливаются; внизу мелькнёт «Слиты правки с другого устройства…»'], ['Один и тот же абзац', 'ваша правка не пропадёт: она уйдёт в черновики, а окно предложит сравнить версии']] },
+  { c: 8, t: 'Одно место на двух устройствах', s: { strip: 'conflict', sync: 'conf' }, hl: ['strip', 'sync'],
+    p: 'Если одно и то же место изменили и на компьютере, и на телефоне, над текстом появляется жёлтая полоса. Обе версии сохранены — выберите нужную.',
+    d: [['⟦Сравнить версии · Перевод⟧', 'обе версии рядом; выберите, какую оставить'], ['⟦Ещё ▾⟧ → «Черновики и история…»', 'все сохранённые версии раздела'], ['Служба на компьютере', 'ещё и пришлёт напоминание в Telegram']] },
+  { c: 8, t: 'Черновики и история', s: { rail: 1, wb: 'history' }, hl: 'rbody',
+    p: 'Всё, что вы писали, хранится версиями. ⟦Ещё ▾⟧ → «Черновики и история…» показывает их в «Панели».',
+    d: [['«Сравнить с файлом»', 'что отличается между версией и текстом в файле'], ['«Восстановить в редакторе»', 'поставить эту версию в текст — потом проверьте и сохраните'], ['«несохранённое» · «нужно сравнить»', 'черновик, который ещё не попал в файл, или спорная версия']] },
+  { c: 8, t: 'Служебные строки в тексте', s: { svc: 1, rv: [0, 1], cur: 2 }, hl: 'svc', each: 1,
+    p: 'Иногда в тексте видны строки вида ⟦`<!-- vychitka-reviewed 9b27d4e1 -->⟧. Это не мусор: так в файле перевода записано, что пара проверена. ⟦`<!-- s001 -->⟧ — якорь пары.',
+    d: [['Руками их не удаляйте', 'иначе пропадёт отметка «проверено» или связь пары'], ['Мешают глазу — ⟦Скрыть метки⟧', 'спрячутся, но в файле останутся'], ['На телефоне', '«Оформление» → «Служебные строки: Скрыть»']] },
+  { c: 8, t: 'Скрыть метки', s: { svc: 1, rv: [0, 1], cur: 2, marks: 0 }, hl: 'w-marks',
+    p: 'После ⟦Скрыть метки⟧ служебные строки и номера страниц пропадают с глаз. Кнопка становится ⟦Показать метки⟧.',
+    d: [['Метка у курсора', 'всё равно видна, чтобы её не стереть нечаянно'], ['В поиске', 'метки тоже находятся'], ['В «Панели»', 'то же самое — ⟦@marks⟧ в группе «Вид текста»']] },
+  { c: 8, t: 'Служба на компьютере', s: { v: 'flow', cmds: 1 }, hl: ['pcsvc', 'cmds'],
+    p: 'Отправляет и забирает книгу служба vychitka-sync. Она запускается сама вместе с компьютером. Трогать её почти никогда не нужно, но если надо — три команды в терминале.',
+    d: [['⟦`vychitka-sync status⟧', 'как дела: когда отправлено, когда подтянуто'], ['⟦`vychitka-sync pause 60⟧', 'пауза на 60 минут, например перед большой правкой'], ['⟦`vychitka-sync resume⟧', 'снять паузу']] },
+  { c: 8, t: 'Опубликовать в библиотеку', s: { menu: 'more' }, hl: ['mi-publish', 'mi-migrate'],
+    p: 'Готовый перевод можно выложить книгой в библиотеку-читалку: ⟦Ещё ▾⟧ → «Опубликовать в библиотеку…». Окно само соберёт файлы книги в нужном виде.',
+    d: [['«Перенести старые отметки проверки…»', 'там же: перенести отметки, сделанные в старой версии окна, в файлы книги']] },
+
+  /* 10. Телефон: книга */
+  { c: 9, t: 'Экран книги', s: { v: 'phone' }, hl: ['p-head', 'p-text', 'p-nav'],
+    p: 'На телефоне — приложение «Вычитка». На экране одна пара: русский перевод, который можно сразу править. Оригинал появляется по кнопке.',
+    d: [['Сверху', 'название, где вы, полоска прогресса'], ['Посередине', 'перевод текущей пары'], ['Внизу', '⟦‹⟧ ⟦Проверено⟧ ⟦›⟧ ⟦Оригинал⟧']],
+    tip: 'В макете можно нажимать ⟦‹⟧ ⟦›⟧ и ⟦Проверено⟧, а ⟦Оригинал⟧ — удерживать.' },
+  { c: 9, t: 'Шапка', s: { v: 'phone', pc: 0 }, hl: 'p-head',
+    p: 'В шапке — название и кнопки, которые нужны чаще всего.',
+    d: [['⟦@ph-articles⟧ слева', 'статьи на вычитку — раздел 11'], ['Название', 'заголовок абзаца или название раздела'], ['⟦Сноски 2⟧', 'у этого абзаца есть сноски — шаг 8'], ['⟦@ph-sections⟧', 'разделы книги'], ['⟦@ph-more⟧', 'меню']] },
+  { c: 9, t: 'Строка под названием', s: { v: 'phone', ask: 1 }, hl: 'p-cap',
+    p: 'Маленькая строка под названием рассказывает о паре. Например: «3 / 8 · ! 1 · ✓ 2/8».',
+    d: [['«3 / 8»', 'пара 3 из 8 в разделе'], ['«✓ 2/8»', 'проверено 2 пары из 8; ниже — та же полоска'], ['«! 1» · «✎ 1»', 'открытые вопросы · заметки к паре'], ['«часть 1/2»', 'длинный абзац разбит на части'], ['«нужна сверка»', 'у абзаца нет точной пары — отметить нельзя, поправьте в «Сверке»'], ['«непроверенные»', 'включён фильтр'], ['«оригинал закреплён»', 'оригинал показан постоянно'], ['«не сохранено» / «сохраняю…»', 'правка ещё не записана / записывается']] },
+  { c: 9, t: 'Переходы и отметка', s: { v: 'phone', pc: 1 }, hl: 'p-nav',
+    p: 'Нижний ряд — главное: листать пары и отмечать проверенные.',
+    d: [['⟦‹⟧ ⟦›⟧', 'предыдущая / следующая пара'], ['⟦Проверено⟧', 'отметить пару; фон станет зелёным, кнопка — ⟦✓ Проверено⟧'], ['Нажали ⟦✓ Проверено⟧ ещё раз', 'отметка снимется'], ['⟦Всю связку?⟧', 'в паре несколько русских абзацев: нажмите ещё раз — отметятся все']] },
+  { c: 9, t: 'Оригинал', s: { v: 'phone', hold: 1 }, hl: ['p-orig', 'p-ob'],
+    p: 'Удерживайте ⟦Оригинал⟧ — поверх перевода появится арабский текст. Отпустили — пропал.',
+    d: [['Удерживать', 'оригинал виден, пока палец на кнопке'], ['Коротко нажать', 'оригинал закрепится (на кнопке замок ⟦@ph-lock⟧); ещё раз — открепится'], ['Насколько он прозрачный', '«Оформление»: «Видимость русского», «Видимость арабского»']] },
+  { c: 9, t: 'Где держать оригинал', s: { v: 'phone', pm: 'settings' }, hl: 'p-zone',
+    p: 'Кнопку «Оригинал» можно убрать из нижнего ряда, чтобы не занимала место: ⟦@ph-more⟧ → «Оформление и зона удержания» → «Где удерживать оригинал».',
+    d: [['«Кнопка у стрелок»', 'как сейчас'], ['«Заголовок»', 'удерживаете название вверху; касание — закрепить'], ['«Полоса слева» / «справа»', 'узкая полоса у края текста; её ширина — «Ширина полосы»']] },
+  { c: 9, t: 'Полоса у края', s: { v: 'phone', zone: 'right' }, hl: 'p-strip',
+    p: 'С полосой справа нижний ряд свободнее: остаются ⟦‹⟧ ⟦Проверено⟧ ⟦›⟧. Удерживайте полосу большим пальцем — виден оригинал; короткое касание закрепляет его.',
+    tip: 'Попробуйте в макете: нажмите на полосу и держите.' },
+  { c: 9, t: 'Сноска с телефона', s: { v: 'phone', pm: 'fn', pc: 0 }, hl: ['p-fnb', 'p-text', 'p-back'],
+    p: 'Если у абзаца есть сноски, в шапке появляется ⟦Сноска⟧ (или ⟦Сноски 2⟧). Нажмите — текст сноски откроется в том же поле, его можно править.',
+    d: [['⟦Сноска 2 →⟧', 'к следующей сноске этого абзаца'], ['⟦← К абзацу⟧ внизу', 'вернуться к тексту абзаца']] },
+  { c: 9, t: 'Меню ⋮', s: { v: 'phone', pm: 'menu' }, hl: 'p-list',
+    p: '⟦@ph-more⟧ справа в шапке открывает меню книги.',
+    d: [['«Сохранить сейчас»', 'обычно не нужно — сохраняется само'], ['«Проверено 2 из 8 · … к первой непроверенной»', 'прыгнуть к первой непроверенной паре'], ['«Абзацы раздела»', 'список всех пар'], ['«Только непроверенные»', 'фильтр, как на компьютере'], ['«Заметки этой пары» · «Заметки и ответы…»', 'заметки'], ['«Инструменты вычитки…»', 'сверка, ИИ, глоссарий, поиск'], ['«Оформление и зона удержания»', 'тема, шрифты, служебные строки'], ['⟦К переводу⟧ внизу', 'закрыть меню']] },
+  { c: 9, t: 'Инструменты', s: { v: 'phone', pm: 'tools' }, hl: 'p-list',
+    p: '«Инструменты вычитки…» — то же, что на компьютере в ⟦Работа ▾⟧ и в «Сверке».',
+    d: [['«Сопоставление абзацев» · «Пары строками»', '«Сверка» на телефоне'], ['«Проверить пару с ИИ» · «Сравнить два перевода ИИ»', 'помощь ИИ'], ['«Глоссарий» · «Найти и заменить» · «Проверить раздел»', 'как на компьютере'], ['«Полная вычитка · все инструменты»', 'открыть целое окно «Вычитки» прямо на телефоне']] },
+  { c: 9, t: 'Оформление и темы', s: { v: 'phone', pm: 'settings', theme: 'dusk' }, hl: '[data-h="p-theme"],[data-h="p-svcset"]',
+    p: '⟦@ph-more⟧ → «Оформление и зона удержания». Здесь тема, служебные строки и шрифты. Тема — для глаз: днём светлая, вечером темнее.',
+    d: [['«Тема»', 'Светлая · Сепия · Сумерки (темнее, но не чёрная) · Ночная'], ['«Служебные строки»', '«Показать» — строки вида ⟦`<!-- … -->⟧ видны над текстом пары'], ['«Арабский текст» / «Русский текст»', 'размер, шрифт, цвет']],
+    tip: 'В макете темы переключаются — нажмите любую.' },
+  { c: 9, t: 'Открыть книгу', s: { v: 'phone', pm: 'open' }, hl: 'p-list',
+    p: '⟦@ph-more⟧ → «Открыть другую книгу…». Книги приходят на телефон через GitHub — туда их отправляет служба с компьютера.',
+    d: [['«Подключить GitHub»', 'один раз — вход в GitHub'], ['«Открыть папку перевода»', 'книга из памяти телефона'], ['«Вернуться к последней книге»', 'одним нажатием'], ['«Вычитка статей»', 'статьи — раздел 11']] },
+
+  /* 11. Телефон: статьи */
+  { c: 10, t: 'Статьи на вычитку', s: { v: 'phone', pm: 'articles' }, hl: ['p-art', 'p-list'],
+    p: '⟦@ph-articles⟧ слева в шапке открывает список статей на вычитку. Они лежат в папке «На вычитку» на компьютере и приходят на телефон через GitHub.',
+    d: [['Статьи по папкам', 'нажмите — статья откроется'], ['⟦●⟧ перед названием', 'статья, открытая сейчас'], ['«← К переводу книги»', 'обратно к книге'], ['«Продолжить: …»', 'появляется, когда открываете список из книги: вернуться к статье, которую читали']] },
+  { c: 10, t: 'Чтение статьи', s: { v: 'phone', pm: 'read' }, hl: 'p-text',
+    p: 'Статья открывается сплошным текстом. Коснитесь абзаца — он выделится, и кнопки внизу будут работать с ним.',
+    d: [['Касание абзаца', 'выбрать его'], ['Долгое нажатие на слова', 'выделить слова; во всплывшем меню — «✎ Замечание»'], ['Касание номера сноски', 'открыть сноску']] },
+  { c: 10, t: 'Написать замечание', s: { v: 'phone', pm: 'remark', kb: 1, wsel: 0 }, hl: ['p-rem', 'p-ready'],
+    p: '⟦✎ Замечание⟧ внизу — замечание к выбранному абзацу. Поле открывается прямо над клавиатурой.',
+    d: [['Написали', 'нажмите ⟦✓ Готово⟧'], ['Замечание к словам', 'сначала выделите их долгим нажатием'], ['Ко всей статье', '⟦@ph-more⟧ → «Общее замечание ко всей статье»']] },
+  { c: 10, t: 'Править текст статьи', s: { v: 'phone', pm: 'edit', kb: 1 }, hl: ['p-text', 'p-read'],
+    p: '⟦Править⟧ открывает выбранный абзац в поле с клавиатурой — поправьте сами, без замечания.',
+    d: [['⟦‹⟧ ⟦›⟧', 'соседние абзацы'], ['⟦К чтению⟧', 'вернуться к сплошному тексту']] },
+  { c: 10, t: 'Ответы Claude', s: { v: 'phone', pm: 'read', answered: 1, sel: 1 }, hl: ['p-card1', 'p-card2'],
+    p: 'Вы сказали Claude «учти замечания». Под абзацами появляются карточки: ваше замечание и ответ Claude. Кнопки на карточке зависят от ответа.',
+    d: [['«учтено» → ⟦✓ Принять⟧ или ⟦↩ Не то⟧', 'согласны — замечание уходит; нет — допишите, что не так'], ['«вопрос» → ⟦Ответить⟧', 'Claude спрашивает — ответьте'], ['«не принято» → ⟦Согласен — снять⟧ или ⟦↩ Настаиваю⟧', 'Claude не стал править и объяснил почему'], ['«открыто» → ⟦Изменить⟧ · ⟦Убрать⟧', 'ответа ещё нет']] },
+  { c: 10, t: 'Все замечания', s: { v: 'phone', pm: 'remarks' }, hl: '[data-h="p-acc"],[data-h="p-gen"]',
+    p: 'Кнопка ⟦Все замечания 4⟧ внизу (или ⟦Ответы: 3⟧, когда Claude ответил) открывает список всех замечаний статьи.',
+    d: [['⟦✓ Принять все учтённые (1)⟧', 'принять всё, что Claude учёл, одним нажатием'], ['«＋ Общее замечание ко всей статье»', 'замечание не к абзацу, а ко всей статье'], ['⟦Убрать⟧', 'нажмите дважды — замечание исчезнет из текста']] },
+  { c: 10, t: 'Где хранятся замечания', s: { v: 'flow' }, hl: ['gh', 'ph'],
+    p: 'Замечания записываются прямо в файл статьи — под абзацем, в том же виде, что и в «Базе». Claude читает их, когда вы пишете ему «учти замечания», и отвечает там же; ответ приходит на телефон.',
+    d: [['Метка в файле', '⟦`{>>замечание<<}⟧ под абзацем'], ['Замечание к словам', 'с припиской ⟦`[к словам: …]⟧'], ['На компьютере', 'те же замечания видны в «Базе»']] }
+];
+
+/* ───────── шпаргалка ───────── */
+var CHEAT = [
+  ['Клавиши на компьютере', [
+    ['⟪Ctrl+S⟫', 'сохранить сейчас'], ['⟪Ctrl+F⟫', 'найти'], ['⟪Ctrl+H⟫', 'найти и заменить'], ['⟪Ctrl+Z⟫ · ⟪Ctrl+Shift+Z⟫ или ⟪Ctrl+Y⟫', 'отменить · вернуть'],
+    ['⟪Ctrl+B⟫ ⟪Ctrl+I⟫ ⟪Ctrl+U⟫', 'жирный, курсив, подчёркнутый'], ['⟪Alt+↑⟫ · ⟪Alt+↓⟫', 'предыдущая · следующая пара'], ['⟪Alt+Home⟫', 'в «Фокусе» — к началу пары'],
+    ['⟪Ctrl+Enter⟫', 'применить правку сноски'], ['⟪Esc⟫', 'выйти из «Фокуса», закрыть меню']]],
+  ['Верхняя строка', [
+    ['⟦@panel-left⟧', 'показать или спрятать список разделов'], ['⟦Файл ▾⟧', 'открыть книгу, новый раздел, сохранить и закрыть'], ['⟦@search⟧', 'найти'], ['⟦Вид ▾⟧', 'результат под текстом, шапки окон, добавить окно'],
+    ['⟦Фокус⟧', 'одна пара крупно, остальное бледнее'], ['⟦Сверка⟧', 'границы пар, пары строками, пары с ИИ'], ['⟦@save⟧', 'сохранить сейчас'], ['⟦●⟧', 'есть несохранённая правка'],
+    ['⟦Ещё ▾⟧', 'настройки ИИ, публикация, черновики и история, автосохранение, заметки и глоссарий книги']]],
+  ['Над текстом', [
+    ['⟦● Черновик ▾⟧', 'статус раздела'], ['⟦Раздел ▾⟧', 'переименовать файлы раздела, разделить раздел'], ['⟦Заметки⟧', 'заметки раздела'], ['«· осталось 7»', 'к первой непроверенной паре'],
+    ['⟦✓ →⟧', 'проверено и дальше'], ['⟦Заметка к абзацу⟧', 'заметка к текущей паре'], ['⟦Сноски⟧ · ⟦＋ Сноска⟧', 'сноски абзаца · новая сноска'], ['⟦Скрыть метки⟧', 'спрятать служебные строки'],
+    ['⟦Работа ▾⟧', 'переходы, ИИ, глоссарий, разделить пару, снять отметки'], ['⟦@panel-right⟧', 'открыть или закрыть «Панель»']]],
+  ['«Панель»: вкладки и значки', [
+    ['⟦@actions⟧ ⟦@footnotes⟧ ⟦@notes⟧ ⟦@book-open⟧ ⟦@dictionary⟧', 'вкладки: Действия · Сноски · Заметки · Для читателя · Термины'],
+    ['⟦@previous⟧ ⟦@review⟧ ⟦@next⟧', 'назад · проверено и дальше · вперёд'], ['⟦@firstPending⟧', 'к первой непроверенной'], ['⟦@return⟧', 'к началу пары'], ['⟦@filter⟧', 'только непроверенные'], ['⟦@unreview⟧', 'снять отметку проверки'],
+    ['⟦@bold⟧ ⟦@italic⟧ ⟦@underline⟧', 'жирный · курсив · подчёркнутый'], ['⟦@heading⟧ ⟦@quote⟧ ⟦@list⟧', 'заголовок · цитата · список'], ['⟦@questionPhrase⟧', 'заметка к выделенным словам'], ['⟦@moreInsert⟧', 'другие вставки: выноска, маркер страницы, служебная вставка'],
+    ['⟦@addNote⟧ ⟦@sectionNotes⟧', 'заметка к абзацу · заметки раздела'], ['⟦@footnotes⟧ ⟦@addFootnote⟧', 'сноски · новая сноска'],
+    ['⟦@ai⟧ ⟦@compare⟧', 'проверить абзац с ИИ · сравнить две модели'], ['⟦@chapterCheck⟧', 'проверить раздел'], ['⟦@dictionary⟧', 'глоссарий книги'], ['⟦@split⟧', 'разделить пару'], ['⟦@marks⟧ ⟦@links⟧', 'скрыть метки · скрыть связи абзацев']]],
+  ['Варианты и отличия', [
+    ['⟦слой 1⟧ в шапке раздела', 'открыть окно варианта рядом с переводом'], ['⟦▸⟧ · ⟦◂⟧', 'следующее · предыдущее отличие'], ['⟦Принять⟧', 'текст варианта — в перевод'],
+    ['⟦Оставить моё⟧', 'текст перевода — в вариант'], ['⟦Принять все…⟧', 'всё без пометок разом, после подтверждения'], ['⟦⚠ …⟧', 'правка трогает арабский текст, сноску, вопрос или цифры — решите по одному'],
+    ['⟦✕⟧ · ⟦Показать отличия⟧', 'спрятать · вернуть подсветку варианта'], ['⟦`<!-- why: … -->⟧', 'причина правки в файле варианта, видна у отличия'], ['⟪Ctrl+Z⟫', 'отменить последнее решение']]],
+  ['Значок GitHub', [
+    ['⟦✓ GitHub⟧', 'всё отправлено и подтянуто'], ['⟦↑ GitHub…⟧', 'отправляет'], ['⟦GitHub: нет связи⟧', 'нет интернета, отправит позже'], ['⟦GitHub: конфликт⟧', 'одно место правили на двух устройствах — сравните версии'],
+    ['⟦GitHub: служба не работает⟧', 'служба остановилась'], ['⟦GitHub: пауза⟧', 'отправка на паузе'], ['⟦GitHub: ждёт⟧', 'служба чего-то ждёт — подведите мышь, подскажет']]],
+  ['Метки в тексте', [
+    ['⟦`<!-- ص: 390 -->⟧', 'страница печатного издания (в оригинале)'], ['⟦`## …⟧', 'заголовок'], ['⟦`<!-- s005 -->⟧', 'якорь пары'], ['⟦`<!-- vychitka-reviewed … -->⟧', 'пара проверена — не удалять'],
+    ['⟦`==?…==⟧', 'открытый вопрос в тексте'], ['⟦`[^1]⟧', 'сноска'], ['⟦`<!-- note --> … <!-- /note -->⟧', 'служебная вставка: сверка её пропускает'], ['⟦`{>>…<<}⟧', 'замечание в статье']]],
+  ['Телефон: книга', [
+    ['⟦‹⟧ ⟦›⟧', 'соседние пары'], ['⟦Проверено⟧', 'отметить пару; ещё раз — снять'], ['⟦Всю связку?⟧', 'нажать ещё раз — отметить все абзацы связки'], ['⟦Оригинал⟧ — удерживать', 'показать оригинал поверх перевода'],
+    ['⟦Оригинал⟧ — коротко', 'закрепить оригинал ⟦@ph-lock⟧'], ['⟦Сноска⟧ · ⟦Сноски 2⟧', 'сноски абзаца'], ['⟦← К абзацу⟧', 'из сноски обратно'], ['⟦@ph-sections⟧', 'разделы книги'],
+    ['⟦@ph-more⟧', 'меню книги'], ['⟦К переводу⟧', 'закрыть меню или список']]],
+  ['Телефон: статьи', [
+    ['⟦@ph-articles⟧', 'список статей на вычитку'], ['⟦✎ Замечание⟧', 'замечание к абзацу или к выделенным словам'], ['⟦✓ Готово⟧', 'сохранить замечание'], ['⟦Править⟧ · ⟦К чтению⟧', 'править абзац · читать сплошным текстом'],
+    ['⟦Все замечания 4⟧ · ⟦Ответы: 3⟧', 'список замечаний'], ['⟦✓ Принять⟧ · ⟦↩ Не то⟧', 'ответ на «учтено»'], ['⟦Ответить⟧', 'ответ на вопрос Claude'], ['⟦Согласен — снять⟧ · ⟦↩ Настаиваю⟧', 'ответ на «не принято»'],
+    ['⟦✓ Принять все учтённые⟧', 'принять всё учтённое разом']]],
+  ['Служба на компьютере', [
+    ['⟦`vychitka-sync status⟧', 'как дела: когда отправлено, когда подтянуто'], ['⟦`vychitka-sync pause 60⟧', 'пауза на 60 минут'], ['⟦`vychitka-sync resume⟧', 'снять паузу'], ['Окно «Вычитки»', 'перезапускать не нужно — подтягивает само']]]
+];
+
+/* ───────── работа страницы ───────── */
+var win = $('#win'), stage = $('#stage'), wrap = $('#wrap'), frame = $('#frame'), spot = $('#spot'), tbar = $('#tbar'), mini = $('#mini');
+var i = 0, U = {}, rings = [];
+var SIDE_W = 236, RAIL_W = 272;
+function scene() { var s = {}, k; for (k in D) s[k] = D[k]; var st = STEPS[i].s || {}; for (k in st) s[k] = st[k]; for (k in U) s[k] = U[k]; return s; }
+function sel(h) { return /^[.#\[]/.test(h) ? h : '[data-h="' + h + '"]'; }
+
+var SCROLLERS = /(^|\s)(vy-rows|vy-rbody|vy-items|vy-rowsv|ph-list|ph-read)(\s|$)/;
+function scrollers(el) { var out = []; for (var p = el.parentElement; p && p !== wrap; p = p.parentElement) { if (SCROLLERS.test(p.className) && p.scrollHeight > p.clientHeight + 1) out.push(p); } return out; }
+function reveal(el, top) {
+  scrollers(el).forEach(function (p) {
+    var a = el.getBoundingClientRect(), b = p.getBoundingClientRect();
+    if (top) { p.scrollTop += a.top - b.top - 6; return; }   /* несколько мест сразу — первое к верху */
+    if (a.height >= b.height - 12) { if (a.top < b.top || a.top > b.bottom - 90) p.scrollTop += a.top - b.top - 6; }
+    else if (a.top < b.top + 6 || a.bottom > b.bottom - 6) p.scrollTop += (a.top - b.top) - (b.height - a.height) / 2;
+  });
+}
+function rectOf(els, pad) {
+  var box = null;
+  Array.prototype.forEach.call(els, function (el) {
+    var r = el.getBoundingClientRect(), a = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    if (!r.width && !r.height) return;
+    scrollers(el).forEach(function (p) { var c = p.getBoundingClientRect(); a.t = Math.max(a.t, c.top); a.b = Math.min(a.b, c.bottom); });
+    if (a.b <= a.t) return;
+    box = box ? { l: Math.min(box.l, a.l), t: Math.min(box.t, a.t), r: Math.max(box.r, a.r), b: Math.max(box.b, a.b) } : a;
+  });
+  if (!box) return null;
+  var w = wrap.getBoundingClientRect();
+  var l = Math.max(3, box.l - w.left - pad), t = Math.max(3, box.t - w.top - pad);
+  return { l: l, t: t, w: Math.min(w.width - 3, box.r - w.left + pad) - l, h: Math.min(w.height - 3, box.b - w.top + pad) - t };
+}
+function setRect(el, r) { el.style.left = r.l + 'px'; el.style.top = r.t + 'px'; el.style.width = r.w + 'px'; el.style.height = r.h + 'px'; }
+function place(jump, still) {
+  rings.forEach(function (x) { x.remove(); }); rings = [];
+  var hl = STEPS[i].hl, list = (!hl ? [] : Array.isArray(hl) ? hl : [hl]).map(sel);
+  /* сначала прокрутить к местам (первое — последним: оно главное), потом мерить;
+     still — человек сам листает макет: не возвращать его назад */
+  if (!still) list.slice().reverse().forEach(function (q) {
+    var els = Array.prototype.slice.call(wrap.querySelectorAll(q)); if (!els.length) return;
+    var first = els.reduce(function (a, b) { return b.getBoundingClientRect().top < a.getBoundingClientRect().top ? b : a; });   /* самое верхнее из мест */
+    reveal(first, els.length > 1);
+  });
+  /* одно место — с отступом и затемнением; несколько — кольцами впритык, чтобы соседние не слипались;
+     each — каждое найденное место отдельным кольцом */
+  var groups = [];
+  list.forEach(function (q) { var els = wrap.querySelectorAll(q); if (STEPS[i].each) Array.prototype.forEach.call(els, function (el) { groups.push([el]); }); else if (els.length) groups.push(els); });
+  var pad = groups.length > 1 ? -1 : 4;
+  var rects = groups.map(function (g) { return rectOf(g, pad); }).filter(Boolean);
+  var wide = scene().v === 'desk' && wrap.offsetWidth > frame.clientWidth + 4;
+  mini.hidden = !wide;
+  if (!rects.length) { spot.className = 'g-spot'; if (wide && jump) toPane(STEPS[i].pane || 'main'); miniState(); return; }
+  setRect(spot, rects[0]);
+  spot.className = 'g-spot on' + (rects.length === 1 && !STEPS[i].nodim ? ' dim' : '');
+  rects.slice(1).forEach(function (r) { var d = document.createElement('div'); d.className = 'g-ring'; setRect(d, r); wrap.appendChild(d); rings.push(d); });
+  if (wide && jump) {
+    var r0 = rects[0], left = r0.w > frame.clientWidth ? r0.l - 10 : r0.l + r0.w / 2 - frame.clientWidth / 2;
+    frame.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+  }
+  miniState();
+}
+/* где в макете кончаются колонки: в обычном виде — разделы | текст | «Панель», в «Фокусе» и «Сверке» — оригинал | перевод | «Панель» */
+function panes() {
+  var s = scene(), w = wrap.offsetWidth, m = s.mode, rail = !!s.rail && m !== 'match' && m !== 'rows';
+  var railX = rail ? w - RAIL_W : w;
+  if (s.va && !m) { var sw = s.side ? SIDE_W : 0, col = (railX - sw - 36) / 3; return { va: 1, m: m, rail: rail, railX: railX, leftEnd: sw + col + 18, vaX: sw + 2 * col + 36 }; }
+  return { m: m, rail: rail, railX: railX, leftEnd: m ? railX / 2 : SIDE_W };
+}
+function toPane(p) {
+  var q = panes(), x = p === 'left' ? 0 : p === 'right' ? wrap.offsetWidth : q.va || q.m ? q.leftEnd : SIDE_W - 8;
+  frame.scrollTo({ left: x, behavior: 'smooth' });
+}
+function miniState() {
+  if (mini.hidden) return;
+  var q = panes(), mid = frame.scrollLeft + frame.clientWidth / 2, bs = mini.querySelectorAll('button');
+  bs[0].textContent = q.va || q.m ? 'Оригинал' : 'Разделы'; bs[1].textContent = q.va || q.m ? 'Перевод' : 'Текст'; bs[2].textContent = q.va ? 'Вариант' : 'Панель'; bs[2].hidden = !q.va && !q.rail && !!q.m;
+  var p = mid < q.leftEnd ? 'left' : mid > (q.va ? q.vaX : q.railX) ? 'right' : 'main';
+  Array.prototype.forEach.call(bs, function (b) { b.classList.toggle('on', b.dataset.p === p); });
+}
+function draw(jump) {
+  var s = scene(), isDesk = s.v === 'desk';
+  win.hidden = !isDesk; stage.hidden = isDesk; tbar.hidden = !isDesk;
+  wrap.className = 'g-wrap' + (s.v === 'phone' ? ' is-ph' : isDesk ? '' : ' is-dg');
+  if (isDesk) { win.className = 'vy' + (s.mode ? ' ' + s.mode : '') + (s.va && !s.mode ? ' va' : ''); win.innerHTML = desk(s); placeMenu(); stage.innerHTML = ''; }
+  else { win.innerHTML = ''; stage.innerHTML = s.v === 'phone' ? phone(s) : s.v === 'files' ? files(s) : flow(s); frame.scrollLeft = 0; }
+  place(jump);
+}
+
+/* нажатия в макете: «Панель», вкладки, стрелки, ✓, меню; на телефоне — стрелки, «Проверено», темы, удержание оригинала */
+function act(a) {
+  var s = scene(), k = a.split(':')[0], v = a.split(':')[1], n = PAIRS.length - 1;
+  if (k === 'rail') { U.rail = s.rail ? 0 : 1; U.wb = null; U.menu = null; }
+  else if (k === 'tab') { U.tab = v; U.rail = 1; U.wb = null; U.menu = null; }
+  else if (k === 'side') U.side = s.side ? 0 : 1;
+  else if (k === 'menu') U.menu = s.menu === v ? null : v;
+  else if (k === 'cur') { U.cur = +v; U.menu = null; }
+  else if (k === 'dnav') { U.cur = Math.max(0, Math.min(n, s.cur + +v)); U.menu = null; }
+  else if (k === 'review') { var rv = s.rv.slice(); if (rv.indexOf(s.cur) < 0) rv.push(s.cur); U.rv = rv; U.cur = Math.min(n, s.cur + 1); U.menu = null; }
+  else if (k === 'pnav') { U.pc = Math.max(0, Math.min(n, s.pc + +v)); U.hold = 0; }
+  else if (k === 'preview') { var p = s.prv.slice(), j = p.indexOf(s.pc); if (j < 0) p.push(s.pc); else p.splice(j, 1); U.prv = p; }
+  else if (k === 'theme') U.theme = THEMES[+v];
+  /* окно варианта: открыть, ◂ ▸, «Принять» / «Оставить моё», «Принять все», скрыть */
+  else if (k === 'vopen') { U.va = 1; U.vchips = 1; U.side = 0; U.rail = 0; U.menu = null; }
+  else if (k === 'vnav') { var L = vLeft(s); if (!L.length) return; var j = L.indexOf(s.vcur); j = j < 0 ? (+v > 0 ? 0 : L.length - 1) : (j + +v + L.length) % L.length; U.vcur = L[j]; U.toast = ''; }
+  else if (k === 'vdecide') {
+    if (s.vcur < 0 || s.vdone[s.vcur]) return;
+    var was = vLeft(s).indexOf(s.vcur), dn = s.vdone.slice(); dn[s.vcur] = v; U.vdone = dn;
+    var L2 = vLeft({ vdone: dn }); U.vcur = L2.length ? L2[Math.min(was, L2.length - 1)] : -1;
+    U.toast = v === 'accept' ? 'Принято в перевод. Отменить — Ctrl+Z' : 'Оставлен ваш текст — вариант исправлен. Отменить — Ctrl+Z';
+  }
+  else if (k === 'vall') { U.vconfirm = 1; U.toast = ''; }
+  else if (k === 'vallno') U.vconfirm = 0;
+  else if (k === 'vallok') {
+    var dn2 = s.vdone.slice(), got = 0; VDIFF.forEach(function (d, n) { if (!dn2[n] && !d.flag) { dn2[n] = 'accept'; got++; } });
+    U.vdone = dn2; U.vconfirm = 0; var L3 = vLeft({ vdone: dn2 }); U.vcur = L3.length ? L3[0] : -1; U.toast = 'Принято в перевод: ' + got + '. Отменить — Ctrl+Z';
+  }
+  else if (k === 'vhide') { U.vhide = s.vhide ? 0 : 1; U.toast = ''; }
+  else return;
+  draw(false);
+}
+wrap.addEventListener('click', function (e) {
+  var a = e.target.closest('[data-act]');
+  if (a && wrap.contains(a)) { if (a.dataset.act !== 'hold') { e.stopPropagation(); act(a.dataset.act); } return; }
+  if (scene().menu && !e.target.closest('.vy-menu')) { U.menu = null; draw(false); }
+});
+/* удержание: дольше 0,3 с — виден оригинал, пока палец на кнопке; короткое нажатие — закрепить */
+wrap.addEventListener('pointerdown', function (e) {
+  var b = e.target.closest('[data-act="hold"]'); if (!b) return;
+  e.preventDefault();
+  var long = false, t = setTimeout(function () { long = true; U.hold = 1; draw(false); }, 300);
+  function up() {
+    window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    clearTimeout(t);
+    if (long) U.hold = 0; else { U.lock = scene().lock ? 0 : 1; U.hold = 0; }
+    draw(false);
+  }
+  window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+});
+wrap.addEventListener('contextmenu', function (e) { if (e.target.closest('[data-act="hold"]')) e.preventDefault(); });
+wrap.addEventListener('scroll', function () { place(false, true); }, true);
+frame.addEventListener('scroll', miniState, { passive: true });
+mini.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) toPane(b.dataset.p); });
+window.addEventListener('resize', function () { draw(false); });
+
+/* подпись, разделы, точки */
+var chNav = $('#ch'), dots = $('#dots'), allBox = $('#all');
+function firstOf(c) { for (var j = 0; j < STEPS.length; j++) if (STEPS[j].c === c) return j; return 0; }
+function buildNav() {
+  chNav.innerHTML = CH.map(function (t, c) { return '<button type="button" data-c="' + c + '"><b>' + (c + 1) + '</b>' + t + '</button>'; }).join('') + '<button type="button" class="g-ch-cheat" data-cheat="1">Шпаргалка ↓</button>';
+  allBox.innerHTML = CH.map(function (t, c) {
+    var li = '';
+    STEPS.forEach(function (st, j) { if (st.c === c) li += '<li><button type="button" data-go="' + j + '">' + esc(st.t) + '</button></li>'; });
+    return '<div><h3><b>' + (c + 1) + '</b>' + t + '</h3><ol>' + li + '</ol></div>';
+  }).join('');
+}
+function caption() {
+  var st = STEPS[i], inCh = STEPS.filter(function (x) { return x.c === st.c; }), k = inCh.indexOf(st);
+  $('#capt').textContent = st.t;
+  var h = '<p>' + mk(st.p) + '</p>';
+  if (st.d) h += '<ul class="g-do">' + st.d.map(function (r) { return '<li><span class="a">' + mk(r[0]) + '</span><span class="r">' + mk(r[1]) + '</span></li>'; }).join('') + '</ul>';
+  if (st.tip) h += '<p class="g-tip">' + mk(st.tip) + '</p>';
+  $('#capx').innerHTML = h;
+  $('#where').textContent = 'Раздел ' + (st.c + 1) + ' · шаг ' + (k + 1) + ' из ' + inCh.length;
+  var base = firstOf(st.c);
+  dots.innerHTML = inCh.map(function (x, j) { return '<button type="button" data-go="' + (base + j) + '"' + (j === k ? ' aria-current="true"' : '') + ' title="' + esc(x.t) + '" aria-label="Шаг ' + (j + 1) + ': ' + esc(x.t) + '"></button>'; }).join('');
+  Array.prototype.forEach.call(chNav.querySelectorAll('[data-c]'), function (b) {
+    var on = +b.dataset.c === st.c; b.setAttribute('aria-current', on ? 'true' : 'false');
+    if (on && chNav.scrollWidth > chNav.clientWidth) chNav.scrollTo({ left: b.offsetLeft - chNav.offsetLeft - 16, behavior: 'smooth' });
+  });
+  Array.prototype.forEach.call(allBox.querySelectorAll('[data-go]'), function (b) { b.setAttribute('aria-current', +b.dataset.go === i ? 'true' : 'false'); });
+  $('#prev').disabled = i === 0;
+  $('#next').textContent = i === STEPS.length - 1 ? 'К шпаргалке ↓' : 'Далее →';
+}
+function go(n, scroll) {
+  i = Math.max(0, Math.min(STEPS.length - 1, n)); U = {};
+  draw(true); caption();
+  try { localStorage.setItem('gid-vychitka-step', String(i)); } catch (e) {}
+  try { history.replaceState(null, '', '#step-' + (i + 1)); } catch (e) {}
+  if (scroll) { var top = frame.getBoundingClientRect().top; if (top < 0 || top > window.innerHeight * 0.6) $('.g-tour').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+}
+function toCheat() { $('#cheat').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+$('#prev').addEventListener('click', function () { go(i - 1); });
+$('#next').addEventListener('click', function () { if (i === STEPS.length - 1) toCheat(); else go(i + 1); });
+dots.addEventListener('click', function (e) { var b = e.target.closest('[data-go]'); if (b) go(+b.dataset.go); });
+chNav.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.cheat) toCheat(); else go(firstOf(+b.dataset.c)); });
+allBox.addEventListener('click', function (e) { var b = e.target.closest('[data-go]'); if (b) go(+b.dataset.go, true); });
+document.addEventListener('keydown', function (e) {
+  if (e.altKey || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
+  if (e.key === 'ArrowRight') go(i + 1); else if (e.key === 'ArrowLeft') go(i - 1);
+});
+
+/* шпаргалка */
+function buildCheat() {
+  var h = '';
+  CHEAT.forEach(function (g) {
+    h += '<tbody><tr><th colspan="2" scope="colgroup">' + g[0] + '</th></tr>';
+    g[1].forEach(function (r) { h += '<tr><td>' + mk(r[0]) + '</td><td>' + mk(r[1]) + '</td></tr>'; });
+    h += '</tbody>';
+  });
+  $('#cheatt').insertAdjacentHTML('beforeend', h);
+}
+$('#cheatq').addEventListener('input', function () {
+  var q = this.value.trim().toLowerCase(), any = false;
+  Array.prototype.forEach.call(document.querySelectorAll('#cheatt tbody'), function (tb) {
+    var rows = tb.querySelectorAll('tr'), shown = 0, head = rows[0].textContent.toLowerCase().indexOf(q) >= 0;
+    for (var j = 1; j < rows.length; j++) { var ok = !q || head || rows[j].textContent.toLowerCase().indexOf(q) >= 0; rows[j].hidden = !ok; if (ok) shown++; }
+    tb.hidden = !shown; if (shown) any = true;
+  });
+  $('#cheatnone').hidden = any;
+});
+
+window.addEventListener('hashchange', function () { var h = /^#step-(\d+)$/.exec(location.hash || ''); if (h && +h[1] - 1 !== i) go(+h[1] - 1); });
+
+buildNav(); buildCheat();
+var start = 0, m = /^#step-(\d+)$/.exec(location.hash || '');
+if (m) start = +m[1] - 1;
+else { try { start = +(localStorage.getItem('gid-vychitka-step') || 0) || 0; } catch (e) {} }
+i = Math.max(0, Math.min(STEPS.length - 1, start));
+draw(true); caption();
+if (location.hash === '#cheat') toCheat();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(false); });
+})();
+</script>

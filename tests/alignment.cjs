@@ -235,21 +235,31 @@ const ru = '# Глава\n\n## Подзаголовок\n\nПервый абза
  assert.equal(await page.locator('[data-role="translation"] .pair-picker').isVisible(),false);
  assert.match(await page.locator('#focusStatus').innerText(),/Абзац 3 из 4/);
  assert.equal(await page.evaluate(()=>alignmentPairId()),'s002');
- const geometry=await page.evaluate(()=>{const ed=alignmentSlot('translation').editor,r=ed.getBoundingClientRect();return {top:r.top,height:r.height,width:r.width};});
- assert.ok(geometry.top<100 && geometry.height>800 && geometry.width>600,JSON.stringify(geometry));
+ const geometry=await page.evaluate(()=>({
+  viewport:{width:innerWidth,height:innerHeight},
+  rail:$('actionRail').getBoundingClientRect().toJSON(),panes:els.panes.getBoundingClientRect().toJSON(),
+  focus:$('focusBar').getBoundingClientRect().toJSON(),
+  editors:PAIR_ROLES.map(role=>alignmentSlot(role).editor.getBoundingClientRect().toJSON())
+ }));
+ const [left,right]=geometry.editors;
+ assert.ok(Math.abs(left.width-right.width)<1);
+ assert.ok(Math.abs(left.left)<1 && Math.abs(right.right-geometry.rail.left)<1);
+ assert.ok(Math.abs(geometry.panes.right-geometry.rail.left)<1);
+ assert.ok(Math.abs(geometry.rail.right-geometry.viewport.width)<1);
+ assert.ok(geometry.editors.every(r=>r.top>=geometry.focus.bottom && r.height>geometry.viewport.height*.8
+   && Math.abs(r.bottom-geometry.viewport.height)<1),JSON.stringify(geometry));
  await page.keyboard.insertText('Правка. ');
- await page.waitForFunction(()=>document.querySelector('#focusSave').textContent.includes('●'));
+ await page.waitForFunction(()=>document.querySelector('#focusSave').classList.contains('dirty-save'));
  await page.keyboard.press('Control+z');
  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),workRu);
- // The existing formatting toolbar and native undo work inside the writing mode.
- await page.locator('#focusFormat').click();
- assert.equal(await page.locator('#focusFormatting #mdTools').isVisible(),true);
+ // Formatting in Actions preserves the native selection and undo in Focus.
+ await page.locator('#rail-tab-actions').click();
+ assert.equal(await page.locator('#rail-pane-actions #mdTools').isVisible(),true);
  await page.evaluate(()=>{const ed=alignmentSlot('translation').editor,pos=ed.value.indexOf('Второй');ed.focus();ed.setSelectionRange(pos,pos+6);});
  await page.locator('#mdTools [data-md="bold"]').click();
  assert.ok(await page.evaluate(()=>alignmentSlot('translation').editor.value.includes('**Второй**')));
  await page.keyboard.press('Control+z');
  assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),workRu);
- await page.locator('#focusFormat').click();
  await page.locator('#focusPrev').click();
  assert.equal(await page.evaluate(()=>alignmentPairId()),'s001');
  assert.match(await page.locator('#focusStatus').innerText(),/Абзац 1–2 из 4/);
@@ -257,7 +267,7 @@ const ru = '# Глава\n\n## Подзаголовок\n\nПервый абза
  assert.equal(await page.evaluate(()=>alignmentPairId()),'s002');
  await page.keyboard.insertText('Дополнение. ');
  await page.keyboard.press('Control+s');
- await page.waitForFunction(()=>!document.querySelector('#focusSave').textContent.includes('●'));
+ await page.waitForFunction(()=>!document.querySelector('#focusSave').classList.contains('dirty-save'));
  const focusSaved=await page.evaluate(()=>Object.fromEntries(testFiles));
  assert.match(focusSaved['translation/t.md'],/Дополнение\. /);assert.match(focusSaved['translation/t.md'],/custom: сохранить/);
  assert.equal(focusSaved['source/t.md'],workAr);
@@ -270,11 +280,13 @@ const ru = '# Глава\n\n## Подзаголовок\n\nПервый абза
  await page.keyboard.press('Escape');
  assert.equal(await page.evaluate(()=>alignment.mode),null);
  assert.deepEqual(await page.evaluate(()=>({side:document.querySelector('.layout').className,heads:els.panes.classList.contains('heads-hidden')})),initialUI);
- assert.equal(await page.locator('#normalFormatting #mdTools').count(),1);
- assert.equal(await page.locator('#normalFormatting').isVisible(),false);
- await page.locator('#focusBtn').click();await page.locator('#focusFormat').click();
- await page.locator('#mdTools [data-md="footnote"]').click();
- assert.equal(await page.evaluate(()=>alignment.mode),null);
+ assert.equal(await page.locator('#mdTools').count(),1);
+ assert.equal(await page.locator('#rail-pane-actions #mdTools').isVisible(),true);
+ await page.locator('#focusBtn').click();
+ await page.locator('#rail-pane-actions #normalAddFootnote').click();
+ assert.equal(await page.evaluate(()=>alignment.mode),'focus');
+ assert.ok(await page.locator('#rail-pane-footnotes #nearFootnoteText').isVisible());
+ await page.locator('#rail-tab-actions').click();
  assert.match(await page.evaluate(()=>alignmentSlot('translation').editor.value),/\[\^1\]:/);
  // Missing IDs are never treated as a corresponding original in work focus.
  await fixture('<!-- s099 -->\n'+ar,'<!-- s001 -->\n'+ru);

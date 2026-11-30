@@ -66,15 +66,15 @@ const longRu='## Заголовок длинного абзаца\n\n'+('Дли�
   await wheel('translation',-100000);rows=await inPair();assert.ok(rows.every(s=>Math.abs(s.top-s.start)<1));
   // Pending filter toggles retain the reading position; next/prev skip checked pairs.
   await wheel('translation',650);const keep=await sample();
-  await page.locator('#focusPendingFilter').click();await settle();
+  await page.locator('#normalPending').click();await settle();
   assert.ok(Math.abs((await sample())[1].top-keep[1].top)<1);
-  await page.locator('#focusPendingFilter').click();await settle();await inPair();
+  await page.locator('#normalPending').click();await settle();await inPair();
   await page.locator('#focusNext').click();await settle();
   assert.equal(await page.evaluate(()=>alignment.picks.translation.from),3);
   await wheel('source',10000);assert.equal(await page.evaluate(()=>alignment.picks.translation.from),3);
   await page.locator('#focusPrev').click();await settle();rows=await inPair();assert.ok(rows.every(s=>Math.abs(s.top-s.start)<1));
   // One command returns both sides to the selected pair's beginning.
-  await wheel('translation',800);await page.locator('#focusWorkMenu > summary').click();await page.locator('#focusReturn').click();await settle();
+  await wheel('translation',800);await page.locator('#normalReturn').click();await settle();
   assert.ok((await inPair()).every(s=>Math.abs(s.top-s.start)<1));
   await wheel('source',500);await page.keyboard.press('Alt+Home');await settle();
   assert.ok((await inPair()).every(s=>Math.abs(s.top-s.start)<1));

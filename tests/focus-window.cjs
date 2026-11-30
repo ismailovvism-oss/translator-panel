@@ -23,7 +23,7 @@ const ru='## Заголовок раздела\n\nЕдинобожие — ос�
   const geometry=()=>page.evaluate(()=>({
    frame:$('pairFocusWindow').getBoundingClientRect().toJSON(),
    columns:PAIR_ROLES.map(r=>{const s=alignmentSlot(r),b=alignmentBounds(s),box=s.editor.getBoundingClientRect();return {
-    width:box.width,top:box.top+Math.max(0,b.top-s.editor.scrollTop-6),
+    left:box.left,right:box.right,width:box.width,top:box.top+Math.max(0,b.top-s.editor.scrollTop-6),
     bottom:box.top+Math.min(box.height,b.bottom-s.editor.scrollTop+6),
     fill:s.focusFillBottom.hidden?null:s.focusFillBottom.getBoundingClientRect().toJSON(),
     border:getComputedStyle(s.pairBottom).borderTopWidth
@@ -33,7 +33,16 @@ const ru='## Заголовок раздела\n\nЕдинобожие — ос�
   let g=await geometry();assert.ok(Math.abs(g.columns[0].width-g.columns[1].width)<1);
   assert.ok(Math.abs(g.frame.bottom-Math.max(...g.columns.map(x=>x.bottom)))<1);
   assert.ok(Math.abs(g.frame.top-Math.min(...g.columns.map(x=>x.top)))<1);
-  assert.ok(g.frame.width>=1439);assert.ok(g.columns[0].fill.height>80);assert.equal(g.columns[1].fill,null);
+  assert.ok(Math.abs(g.frame.left-Math.min(...g.columns.map(x=>x.left)))<1);
+  assert.ok(Math.abs(g.frame.right-Math.max(...g.columns.map(x=>x.right)))<1);
+  const dockedWidth=g.frame.width;
+  await page.locator('#actionRailClose').click();await settle();
+  const expanded=await geometry();
+  assert.ok(Math.abs(expanded.frame.width-page.viewportSize().width)<1);
+  assert.ok(expanded.frame.width>dockedWidth);
+  await page.locator('#focusActionsToggle').click();await settle();
+  g=await geometry();assert.ok(Math.abs(g.frame.width-dockedWidth)<1);
+  assert.ok(g.columns[0].fill.height>80);assert.equal(g.columns[1].fill,null);
   assert.ok(g.columns.every(x=>x.border==='0px'));
   // Blank half is genuinely empty, and clicking it keeps the same paragraph.
   await page.locator('[data-role=source] .focus-fill').last().click();await settle();

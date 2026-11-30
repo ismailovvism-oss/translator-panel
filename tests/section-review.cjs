@@ -24,7 +24,7 @@ const texts={
    },data);
   }
   const counts=()=>page.evaluate(()=>{const c=reviewCatalogue();return [c.entries.length,c.pending.length];});
-  const reset=async()=>{await page.locator('#focusWorkMenu > summary').click();await page.locator('#focusUnreviewSection').click();};
+  const reset=async()=>{await page.locator('#normalWorkMenu > summary').click();await page.locator('#normalResetSection').click();};
   const close=()=>page.locator('#workbenchClose').click();
   const ready=()=>page.waitForSelector('[data-questions-ready=true]');
   const shot=async name=>{if(process.env.SECTION_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SECTION_SCREENSHOT_DIR,name+'.png')});};
@@ -89,8 +89,8 @@ const texts={
   assert.deepEqual(await counts(),[3,2],'a reset pair can be reviewed again; browser records do not override the book');
   // Scope the default questions button and AI to this section without reading other files.
   await page.evaluate(()=>{reads.length=0;localStorage.setItem('vychitka-api-key','sk-or-v1-isolated-test');});
-  await page.locator('#focusQuestions').click();await ready();
-  assert.equal(await page.locator('#workbenchTitle').innerText(),'Вопросы раздела 390-395');
+  await page.locator('#normalSectionQuestions').click();await ready();
+  assert.equal(await page.locator('#workbenchTitle').innerText(),'Заметки раздела 390-395');
   assert.equal(await page.locator('.question-card').count(),2);
   assert.deepEqual(await page.evaluate(()=>reads),[]);
   await shot('section-questions');
@@ -104,11 +104,13 @@ const texts={
   assert.ok(requests.every(r=>r.messages[0].content.includes('390-395')&&!r.messages[0].content.includes('Чужой вопрос')));
   await page.getByRole('button',{name:'Обновить список',exact:true}).click();await ready();
   assert.equal(await page.locator('.question-card').count(),2);assert.equal(await page.locator('#questionAIRun').isDisabled(),true);
-  await page.getByRole('button',{name:'Все вопросы книги',exact:true}).click();await ready();
-  assert.equal(await page.locator('#workbenchTitle').innerText(),'Вопросы книги');assert.equal(await page.locator('.question-card').count(),3);
-  await page.getByRole('button',{name:'Вопросы этого раздела',exact:true}).click();await ready();
-  await page.locator('.question-card').first().getByRole('button',{name:'Вопрос решён',exact:true}).click();await ready();
-  assert.equal(await page.locator('.question-card').count(),1);assert.equal(await page.locator('#workbenchTitle').innerText(),'Вопросы раздела 390-395');
+  await page.getByRole('button',{name:'Все заметки книги',exact:true}).click();await ready();
+  assert.equal(await page.locator('#workbenchTitle').innerText(),'Заметки книги');assert.equal(await page.locator('.question-card').count(),3);
+  await page.getByRole('button',{name:'Заметки этого раздела',exact:true}).click();await ready();
+  await page.locator('.question-card').first().getByRole('button',{name:'Отметить решённой',exact:true}).click();await ready();
+  assert.equal(await page.locator('.question-card').count(),2,'resolved notes remain in the full list');
+  await page.locator('#noteQueuePending').check();await ready();
+  assert.equal(await page.locator('.question-card').count(),1);assert.equal(await page.locator('#workbenchTitle').innerText(),'Заметки раздела 390-395');
   await close();
   // Other chapters can be unavailable without hiding or warning about this section's questions.
   await page.evaluate(()=>{state.fs.read=async h=>{if(h==='ar2')throw new Error('нет доступа');return files.get(h);};alignmentMode('off');});

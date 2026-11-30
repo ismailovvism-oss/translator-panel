@@ -57,19 +57,20 @@ const translation='## Заголовок\n\nЕдинобожие — основ�
   await page.keyboard.insertText(' Дополнение.');assert.equal(await page.evaluate(()=>workPairReviewed(workPair())),false);
   await page.keyboard.press('Control+z');assert.equal(await page.evaluate(()=>workPairReviewed(workPair())),true);
   assert.equal(await page.evaluate(()=>alignmentSlot('source').editor.value),source);
-  await page.evaluate(()=>showPairQuestion());await page.locator('#pairQuestionText').fill('Уточнить термин.');
+  await page.evaluate(()=>showPairQuestion());await page.locator('#pairQuestionText').fill('Уточнить термин.');await page.locator('#noteRequiresResolution').check();
   await page.evaluate(()=>setStatus('verified'));assert.equal(await page.evaluate(()=>state.current.status),'draft');
   await page.locator('#workbenchClose').click();
   await page.locator('#focusReview').click();assert.equal(await page.evaluate(()=>alignment.picks.translation.from),1);
   await page.evaluate(()=>showQuestionQueue());
   await page.locator('#workbenchContent').getByRole('button',{name:'К абзацу'}).click();
   assert.equal(await page.evaluate(()=>alignment.picks.source.from),0);
-  await page.evaluate(()=>showPairQuestion());await page.locator('#workbenchContent').getByRole('button',{name:'Вопрос решён'}).click();
+  await page.evaluate(()=>showPairQuestion());await page.locator('#workbenchContent').getByRole('button',{name:'Отметить решённой'}).click();
   await page.evaluate(()=>showPairQuestion());await page.locator('#pairQuestionText').fill('');
   await page.locator('#workbenchClose').click();assert.equal(await page.evaluate(()=>workPairReviewed(workPair())),true);
   // Book glossary preserves Arabic marks and is included in both prompt paths.
   await page.evaluate(()=>showGlossary());
   await page.locator('[name=term]').fill('التوحيد');await page.locator('[name=translation]').fill('Единобожие');
+  await page.locator('#workbenchContent form summary').click();
   await page.locator('[name=alternatives]').fill('таухид');await page.locator('[name=avoid]').fill('монотеизм');
   await page.locator('#workbenchContent form').getByRole('button',{name:'Добавить',exact:true}).click();
   assert.equal(await page.evaluate(()=>glossaryMatches(workPair().source).length),1);

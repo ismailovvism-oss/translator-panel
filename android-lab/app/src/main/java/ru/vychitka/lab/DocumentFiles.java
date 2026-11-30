@@ -63,7 +63,7 @@ final class DocumentFiles {
                 JSONObject child = children(root, path, uri).get(name);
                 if (child == null && job.optBoolean("create")) {
                     Uri made = DocumentsContract.createDocument(context.getContentResolver(), uri,
-                        kind.equals("directory") ? DIR : "text/plain", name);
+                        kind.equals("directory") ? DIR : name.toLowerCase(java.util.Locale.ROOT).endsWith(".json") ? "application/json" : "text/plain", name);
                     if (made == null) throw new Exception("Не удалось создать «" + name + "»");
                     child = handle(root, join(path, displayName(made)), displayName(made), kind);
                     if (!child.getString("name").equals(name)) throw new Exception("Хранилище изменило имя файла. Проверьте папку перед продолжением.");

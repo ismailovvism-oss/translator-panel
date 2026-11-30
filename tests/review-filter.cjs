@@ -11,7 +11,11 @@ const translation='## Заголовок\n\nПервый перевод.\n\nВт
   const shot=async name=>{if(process.env.REVIEW_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.REVIEW_SCREENSHOT_DIR,name+'.png')});};
   async function fixture(id,ar=source,ru=translation){
    await page.evaluate(async({id,ar,ru})=>{
-    await notebookOpen('test',null,id);window.files=new Map([['ar',ar],['ru',ru]]);
+    await notebookOpen('test',null,id);
+    // Reopening a workspace must reuse its saved files, just like a real folder.
+    const workspaces=window.reviewFilterFiles||=new Map();
+    if(!workspaces.has(id))workspaces.set(id,new Map([['ar',ar],['ru',ru]]));
+    const files=workspaces.get(id);
     state.mode='library';state.book={srcRtl:true,transRtl:false,single:false};
     state.fs={read:async h=>files.get(h),write:async(h,t)=>files.set(h,t),ensureWrite:async()=>true};
     state.layout=[{role:'source'},{role:'translation'}];state.blocks=[{label:'chapter',title:'Тестовый раздел',srcHandle:'ar',trHandle:'ru'}];
@@ -63,7 +67,7 @@ const translation='## Заголовок\n\nПервый перевод.\n\nВт
   assert.equal(await page.locator('#focusReviewState').innerText(),'✓ Проверено');
   assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor===originalEditor),true);
   // Accidental completion can be reversed, including with an active queue.
-  await page.locator('#focusWorkMenu > summary').click();await page.locator('#focusUnreview').click();
+  await page.locator('#normalUnreview').click();
   assert.equal(await page.locator('#focusReviewState').innerText(),'Не проверено');
   assert.deepEqual(await counts(),{total:5,remaining:1});
   await page.locator('#focusReview').click();
@@ -78,17 +82,22 @@ const translation='## Заголовок\n\nПервый перевод.\n\nВт
   assert.equal(await page.locator('[data-role="source"] .bd-reviewed').count(),5);
   assert.equal(await page.evaluate(()=>reviewStripMarks(alignmentSlot('translation').editor.value)),translation);
   // Questions have their own queue and do not invalidate a reviewed paragraph.
-  await pick(2);await page.evaluate(()=>showPairQuestion());await page.locator('#pairQuestionText').fill('Уточнить смысл.');
+  await pick(2);await page.evaluate(()=>showPairQuestion());await page.locator('#pairQuestionText').fill('Уточнить смысл.');await page.locator('#noteRequiresResolution').check();
   assert.deepEqual(await counts(),{total:5,remaining:0});
-  await page.locator('#workbenchClose').click();await page.locator('#focusPendingFilter').click();
+  await page.locator('#workbenchClose').click();await page.locator('#normalPending').click();
   assert.equal(await current(),2);
   assert.equal(await page.locator('#focusComplete').isVisible(),true);
   assert.equal(await page.evaluate(()=>notebook.data.notes.filter(n=>!n.resolved).length),1);
-  await page.evaluate(()=>showPairQuestion());await page.locator('#workbenchContent').getByRole('button',{name:'Вопрос решён'}).click();
+  await page.evaluate(()=>showPairQuestion());await page.locator('#workbenchContent').getByRole('button',{name:'Отметить решённой'}).click();
   assert.equal(await page.locator('#focusComplete').isVisible(),true);
   // Filter is remembered per workspace; all-complete state also works after reopening.
+  // Save explicitly so this checks persistence on disk, independent of the autosave timer.
+  await page.evaluate(()=>saveAll());
+  assert.equal(await page.evaluate(()=>slotDirty(alignmentSlot('translation'))),false);
+  assert.equal(await page.evaluate(()=>(reviewFilterFiles.get('review-filter').get('ru').match(/^<!-- vychitka-reviewed [a-f0-9]{16} -->$/gm)||[]).length),5);
   await fixture('other-workspace');assert.equal(await page.evaluate(()=>reviewView.onlyPending),false);
   await fixture('review-filter');assert.equal(await page.evaluate(()=>reviewView.onlyPending),true);
+  assert.deepEqual(await counts(),{total:5,remaining:0});
   await page.locator('#focusBtn').click();assert.equal(await page.locator('#focusComplete').isVisible(),true);
   await page.locator('#focusComplete').getByRole('button',{name:'Показать все'}).click();
   // Old file markers and N:M groups use the same status/filter as ordinal pairs.
@@ -100,10 +109,10 @@ const translation='## Заголовок\n\nПервый перевод.\n\nВт
   assert.equal(await page.locator('[data-role="translation"] .bd-reviewed').count(),2);
   await page.evaluate(()=>workUnreview());assert.deepEqual(await counts(),{total:2,remaining:2});
   await page.evaluate(()=>alignmentReview());assert.deepEqual(await counts(),{total:2,remaining:1});
-  await page.locator('#focusPendingFilter').click();assert.equal(await current(),2);
+  await page.locator('#normalPending').click();assert.equal(await current(),2);
   // Missing/ambiguous correspondence must remain visible, never marked as completed.
   await fixture('missing','<!-- s001 -->\nأَوَّلٌ.\n\n<!-- s002 -->\nثَانٍ.','<!-- s001 -->\nПервый.');
-  await pick(0);await page.locator('#focusReview').click();await page.locator('#focusPendingFilter').click();
+  await pick(0);await page.locator('#focusReview').click();await page.locator('#normalPending').click();
   assert.deepEqual(await counts(),{total:2,remaining:1});
   assert.equal(await page.evaluate(()=>alignment.picks.source?.from),1);
   assert.equal(await page.locator('#focusReview').isDisabled(),true);
@@ -113,6 +122,7 @@ const translation='## Заголовок\n\nПервый перевод.\n\nВт
   await shot('reviewed-focus');
   for(const width of [1100,390]){
    await page.setViewportSize({width,height:844});
+   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    assert.ok(await page.locator('#focusPendingFilter').isVisible());
    assert.ok(await page.locator('[data-role="translation"] .editor').isVisible());

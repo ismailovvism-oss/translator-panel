@@ -84,10 +84,12 @@ final class BookSmoke {
             t.check(t.a.books.toolsVisible,"Question opens shared tools");
             t.check(js("document.querySelector('#workbench').open").equals("true"),"Question dialog visible");
             t.screenshot("07-question");
-            js("(()=>{const ed=document.querySelector('#workbenchContent textarea');ed.value='Уточнить термин';ed.dispatchEvent(new Event('input',{bubbles:true}));const b=[...document.querySelectorAll('#workbench button')].find(b=>b.textContent.includes('Сохранить'));if(!b)throw Error('No question save button');b.click();return true})()");
+            js("(()=>{const ed=document.querySelector('#workbenchContent textarea');ed.value='Уточнить термин';ed.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
             t.check(js("notebook.data.notes.some(n=>JSON.stringify(n).includes('Уточнить термин'))").equals("true"),"Question stored through shared UI");
             t.main(()->t.a.books.closeTools());settle();t.waitKeyboard();
             t.check(t.a.russian.getText().toString().equals(edited),"Return from tools preserves native paragraph");
+            apply(call("autosave",new JSONObject()));
+            t.check(new JSONObject(read(files,handle(root,"vychitka-notes.json"))).getJSONArray("notes").getJSONObject(0).getString("text").equals("Уточнить термин"),"Notes-only save creates JSON at SAF book root");
             for(String action:new String[]{"history","glossary","aiSettings","ai","compare","autoPairs","check","pairs","search"}){
                 call(action,new JSONObject());call("native",new JSONObject());
                 t.check(true,"Tool opens without error: "+action);
@@ -128,7 +130,7 @@ final class BookSmoke {
             t.main(()->t.a.finish());t.launch();
             for(int i=0;i<100&&(!t.a.books.ready||!t.a.books.active);i++)SystemClock.sleep(100);
             settle();
-            t.check(t.a.books.faulted&&!t.a.russian.isEnabled(),"Ambiguous recovery disables editing instead of replacing a saved draft");
+            t.check(t.a.books.faulted&&!t.a.russian.isEnabled(),"Ambiguous recovery disables editing instead of replacing a saved draft: fault="+t.a.books.faulted+", ready="+t.a.books.ready+", pending="+t.a.prefs.getString("nativePending",""));
             t.check(t.a.prefs.getString("nativePending","").contains("Конфликтный черновик телефона"),"Ambiguous native draft stays available for copying");
             t.main(()->{t.a.prefs.edit().remove("nativePending").commit();t.a.books.faulted=false;});
             JSONObject library=BookController.obj("androidDocument",true,"root",root,"path","library","name","library","kind","directory");
@@ -137,9 +139,17 @@ final class BookSmoke {
             t.check(t.a.books.state.getString("mode").equals("library")&&t.a.russian.getText().toString().equals("Текст книги."),"book.json chapter opens in native editor");
             t.main(()->t.a.russian.append(" Правка книги."));settle();apply(call("save",new JSONObject()));
             t.check(read(files,handle(root,"library/ru/01.md")).contains("Текст книги. Правка книги."),"Library writes to correct language directory");
+            call("addNote",new JSONObject());
+            js("(()=>{const e=document.querySelector('#pairQuestionText');e.value='Заметка book.json';e.dispatchEvent(new Event('input',{bubbles:true}));})()");
+            apply(call("autosave",new JSONObject()));call("native",new JSONObject());
+            t.check(new JSONObject(read(files,handle(root,"library/vychitka-notes.json"))).getJSONArray("notes").getJSONObject(0).getString("text").equals("Заметка book.json"),"book.json notes saved relative to nested book root");
+            JSONObject paths=new JSONObject(read(files,handle(root,"library/vychitka-notes.json"))).getJSONArray("sections").getJSONObject(0);
+            t.check(paths.getString("source").equals("ar/01.md")&&paths.getString("translation").equals("ru/01.md"),"Terminal instructions use book-relative paths, not Android grant-relative paths");
+            t.check(read(files,handle(root,"vychitka-notes.json")).contains("Уточнить термин"),"Other book notes untouched");
             JSONObject single=handle(root,"translation/02.md").put("androidDocument",true);
             asyncJs("await useFile(androidRevive("+single+"))");apply(call("native",new JSONObject()));
             t.check(t.a.books.state.getString("mode").equals("file")&&t.a.books.current.getBoolean("editable"),"Standalone Markdown opens without original");
+            t.check(!t.a.books.state.getJSONObject("notesStorage").getBoolean("supported"),"Standalone file honestly reports local-only notes");
             try(java.io.InputStream in=t.getContext().getAssets().open("github-fixture.js")){js(new String(in.readAllBytes(),StandardCharsets.UTF_8));}
             asyncJs("await connectGitHub('fixture','book','main','android-offline-fixture')");apply(call("native",new JSONObject()));
             t.check(t.a.russian.getText().toString().equals("Перевод из репозитория."),"GitHub book opens in native editor with offline API fixture");

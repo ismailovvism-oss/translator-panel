@@ -4,6 +4,27 @@
   IDB.get = async key => androidRevive(await oldGet(key));
   const oldToast = toast;
   toast = (message, warn) => { oldToast(message, warn); NativeCore.notice(String(message), !!warn); };
+  // Web timers are deliberately disabled under NativeCore. Edits made in the
+  // tools (including notes-only edits) must wake the native save scheduler.
+  const oldPersist = notebookPersist;
+  let changeTimer;
+  notebookPersist = (...args) => {
+    const result = oldPersist(...args);
+    clearTimeout(changeTimer);
+    changeTimer = setTimeout(() => { if (NativeCore.changed) NativeCore.changed(); }, 80);
+    return result;
+  };
+  // SAF handles keep paths relative to the granted tree. A book.json book can
+  // live below that tree; exported instructions must be relative to this book.
+  const oldNotesDocument = notesFileDocument;
+  notesFileDocument = (...args) => {
+    const text = oldNotesDocument(...args), root = state.rootHandle;
+    if(state.fs?.kind !== 'local' || !root?.androidDocument || !root.path) return text;
+    const doc = JSON.parse(text), prefix = root.path + '/';
+    for(const section of doc.sections)for(const role of ['source','translation'])
+      if(section[role]?.startsWith(prefix))section[role] = section[role].slice(prefix.length);
+    return JSON.stringify(doc,null,2)+'\n';
+  };
   let session = null, draftFromNative = false;
   const clone = value => JSON.parse(JSON.stringify(value));
   const cleanOriginal = value => value.replace(/<!--[\s\S]*?-->/g, '').trim();
@@ -91,7 +112,7 @@
     if (!active) return {active:false, chapters:state.blocks.filter(b=>!b.header).map(b=>({label:b.label,title:b.title||b.label})), mode:state.mode,
       draft:draftFromNative && state.current?.draft ? {text:alignmentSlot('translation')?.editor.value||'',source:alignmentSlot('source')?.editor.value||''} : null};
     const marks = notes(), note = session?.key?.startsWith('fn:') ? marks.get(session.key.slice(3)) : null;
-    const all = units(), u = session && all.find(x=>x.key===(note ? session.parent : session.key));
+    const catalog = reviewCatalogue(), all = units(), u = session && all.find(x=>x.key===(note ? session.parent : session.key));
     const entry = u?.entry, p = entry ? workPair(entry) : null, ed = alignmentSlot('translation')?.editor;
     if (note && ed) session.text = ed.value.slice(note.from,note.to);
     else if (u && ed && u.index >= 0) session.text = ed.value.slice(u.from,u.to);
@@ -101,14 +122,18 @@
     const reviewed = !!p && workPairReviewed(p);
     return {
       active:true, workspace:notebook.id, label:state.current.label, title:state.current.title||state.current.label,
-      mode:state.mode, dirty:anyDirty() || state.drafts.size>0, backupSaved:!notebook.failed, onlyPending:reviewView.onlyPending, savedAt:autoSync.savedAt,
-      total:all.length, reviewed:reviewCatalogue().entries.filter(x=>x.reviewed).length,
+      mode:state.mode, dirty:anyDirty() || state.drafts.size>0 || notesFileDirty(), backupSaved:!notebook.failed, onlyPending:reviewView.onlyPending, savedAt:autoSync.savedAt,
+      textDirty:anyDirty() || state.drafts.size>0,
+      autosaveEnabled:autoSyncOn(),
+      notesStorage:{supported:!!state.fs.notesFile, dirty:notesFileDirty(), status:notesFileStatus(), error:notesDisk.error, conflicts:notesDisk.conflicts.length},
+      total:all.length, reviewed:catalog.entries.filter(x=>x.reviewed).length,
+      progress:{total:catalog.entries.length, reviewed:catalog.entries.filter(x=>x.reviewed).length, pending:catalog.pending.length, questions:catalog.questions.length},
       chapters:state.blocks.filter(b=>!b.header).map(b=>({label:b.label,title:b.title||b.label,status:b.status})),
-      units:all.map(x=>({key:x.key,preview:x.preview,heading:x.heading||'',reviewed:x.entry.reviewed,paired:x.paired})),
+      units:all.map(x=>({key:x.key,preview:x.preview,heading:x.heading||'',reviewed:x.entry.reviewed,paired:x.paired,annotations:x.entry.notes?.length||0,questions:x.entry.questions?.length||0})),
       current:session ? {key:session.key, text:session.text, source, heading:note ? 'Сноска ' + note.id : u?.heading||'',
         position:all.findIndex(x=>x.key===(note ? session.parent : session.key))+1, editable:note ? true : !!u && u.index>=0,
         paired:!note && !!p, reviewed:!note && reviewed, parts:note ? 1 : u?.parts||1, part:note ? 1 : u?.part||1,
-        questions:entry?.questions?.length||0, notes:refs, service:serviceLines(u, note),
+        questions:entry?.questions?.length||0, annotations:entry?.notes?.length||0, notes:refs, service:serviceLines(u, note),
         ...(note ? {note:note.id, parent:session.parent, markdownNote:note.markdown} : {})} : null
     };
   }
@@ -214,6 +239,11 @@
       case 'pending':
         reviewView.onlyPending=!!args.enabled;notebook.data.onlyPending=reviewView.onlyPending;notebookPersist();
         if(args.enabled){const next=units().find(u=>!u.entry.reviewed);if(next)select(next.key);else toast('Все пары раздела проверены');}break;
+      case 'firstPending': {
+        const next=units().find(u=>!u.entry.reviewed);
+        if(next)select(next.key);else toast('Все пары раздела проверены');
+        break;
+      }
       case 'review': {
         // The same review line as on the desktop; an ordinary save carries it to other devices.
         const p=sessionPair();
@@ -221,14 +251,20 @@
         if(!reviewSet(p,args.reviewed!==false))throw new Error('Не удалось записать отметку проверки');
         break;
       }
-      case 'save': await saveAll();break;
+      case 'save': if(notesDisk.error)await notesFilePull();await saveAll();break;
       // The shell decides when: a pause in typing, leaving the app or the section.
-      case 'autosave': if (unsavedMap().size) await saveAll({quiet:true});relocate();break;
+      case 'autosave': if (autoSyncOn() && (unsavedMap().size || notesFileDirty())) await saveAll({quiet:true});relocate();break;
       // Back in the app: text changed on another device replaces an unedited section.
       case 'refresh':
-        await autoRefresh();relocate();
-        if (session && state.current?.label === session.label) select(session.key);
+        if(autoSyncOn()) {
+          // An open note form updates through notes-file-updated. Do not change
+          // the tool's selection or its input focus during this background pull.
+          if(!args.tools) { await autoRefresh();relocate(); }
+          await notesFilePull();
+          if (!args.tools && session && state.current?.label === session.label) select(session.key);
+        }
         break;
+      case 'status': break; // Read-only; unlike capture, never calls notebookPersist.
       case 'native': {
         let preferred;
         if(state.current && !state.current.draft){
@@ -249,6 +285,16 @@
       case 'github': openGhModal();break;
       case 'aiSettings': openSettings();break;
       case 'question': preparePair();showPairQuestion();break;
+      case 'addNote': showNoteEditor(preparePair());break;
+      case 'pairNotes': {
+        const u=units().find(x=>x.key===paragraphKey());
+        const keys=u?.entry.notes?.map(n=>n.key)||[];
+        if(keys.length)await showQuestionQueue(keys,state.current.label,false);
+        else showNoteEditor(preparePair());
+        break;
+      }
+      case 'sectionNotes': await showSectionQuestions();break;
+      case 'notesConflict': showNotesFileConflict();break;
       case 'questions': await showQuestionQueue();break;
       case 'ai': preparePair();showAIReview();break;
       case 'compare': preparePair();showModelComparison();break;
