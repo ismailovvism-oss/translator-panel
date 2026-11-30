@@ -252,6 +252,7 @@
   .modal-box label.pub-check input,.modal-box label.settings-check input{ width:auto; margin-top:2px; }
   #pubIdNote.pub-id-update{ color:#3f8f54; font-weight:600; }
   #pubIdNote.pub-id-new{ color:#c9821e; font-weight:600; }
+  #pubKindNote.pub-kind-warn{ color:#c9821e; font-weight:600; }
   .req-status{ font-size:13px; min-height:18px; color:var(--ink-soft); }
   .req-status.loading{ color:var(--st-review); }
   .req-status.error{ color:#9a2b1c; }
@@ -808,7 +809,7 @@
   <span class="spacer"></span>
   <button id="settingsBtn" class="btn" title="Настройки API (ключ, шаблон, модели)">⚙ Настройки</button>
   <button id="newBlockBtn" class="btn" title="Создать новый раздел из вставленного текста" hidden>Новый раздел</button>
-  <button id="publishBtn" class="btn" title="Опубликовать этот папочный репозиторий (source/translation) как книгу читалки: выбрать папку books/ → id/языки → запись в формат контракта (sNNN, fnN, pN), book.json и реестр" hidden>Опубликовать в библиотеку</button>
+  <button id="publishBtn" class="btn" title="Опубликовать этот папочный репозиторий (source/translation) как книгу или статью читалки: выбрать папку books/ → id, тип, языки → запись в формат контракта (sNNN, fnN, pN), book.json и реестр" hidden>Опубликовать в библиотеку</button>
   <span class="md-tools" id="mdTools" hidden>
     <span class="md-group">
       <button data-md="bold" title="Жирный: **текст** (Ctrl+B)"><b>Ж</b></button>
@@ -999,13 +1000,26 @@
     <h3>Опубликовать в библиотеку</h3>
     <p class="hint" id="pubFolderNote"></p>
     <div class="pub-row">
-      <label>ID книги
-        <span class="hint" id="pubIdNote">папка под books/ — латиницей. Тот же id = обновить книгу</span>
+      <label>ID записи
+        <span class="hint" id="pubIdNote">папка под books/ — латиницей. Тот же id = обновить запись</span>
         <input id="pubId" type="text" list="pubIdList" placeholder="tawfiq">
         <datalist id="pubIdList"></datalist>
       </label>
-      <label>Название книги (ru)
+      <label>Название (ru)
         <input id="pubTitle" type="text" placeholder="Заголовок на полке">
+      </label>
+    </div>
+    <div class="pub-row">
+      <label>Тип записи
+        <span class="hint" id="pubKindNote">книга стоит на полке, статья — в ленте «Статьи»</span>
+        <select id="pubKind">
+          <option value="book">Книга</option>
+          <option value="article">Статья</option>
+        </select>
+      </label>
+      <label id="pubDateWrap">Дата публикации
+        <span class="hint">в ленте статьи стоят по ней, свежие сверху</span>
+        <input id="pubDate" type="date">
       </label>
     </div>
     <div class="pub-row">
@@ -1025,7 +1039,7 @@
       <input id="pubAuthor" type="text" placeholder="Имя автора (необязательно)">
     </label>
     <label>Аннотация
-      <textarea id="pubDesc" rows="3" placeholder="Короткое описание книги (необязательно)"></textarea>
+      <textarea id="pubDesc" rows="3" placeholder="Короткое описание (необязательно); у статьи это текст карточки в ленте"></textarea>
     </label>
     <label>Теги
       <span class="hint">через запятую (необязательно)</span>
@@ -1374,6 +1388,7 @@ const els = {
   nbTitle: $("nbTitle"), nbCreate: $("nbCreate"), nbCancel: $("nbCancel"),
   pubModal: $("pubModal"), pubFolderNote: $("pubFolderNote"), pubId: $("pubId"),
   pubIdList: $("pubIdList"), pubIdNote: $("pubIdNote"),
+  pubKind: $("pubKind"), pubKindNote: $("pubKindNote"), pubDate: $("pubDate"), pubDateWrap: $("pubDateWrap"),
   pubTitle: $("pubTitle"), pubSrc: $("pubSrc"), pubTrans: $("pubTrans"),
   pubCat: $("pubCat"), pubAuthor: $("pubAuthor"),
   pubDesc: $("pubDesc"), pubTags: $("pubTags"), pubCover: $("pubCover"),
@@ -1909,10 +1924,72 @@ function updatePubIdNote(){
   if(!pubCtx || !els.pubIdNote) return;
   const id = els.pubId.value.trim();
   const prev = id && pubCtx.idx.books.find(x => x.id === id);
-  if(!id){ els.pubIdNote.textContent = "папка под books/ — латиницей. Тот же id = обновить книгу"; els.pubIdNote.className = "hint"; return; }
+  if(!id){ els.pubIdNote.textContent = "папка под books/ — латиницей. Тот же id = обновить запись"; els.pubIdNote.className = "hint"; return; }
   if(prev){ const t = (prev.title && (prev.title.ru || Object.values(prev.title)[0])) || id;
-    els.pubIdNote.textContent = "↻ Обновление книги «" + t + "» (метаданные подтянуты)"; els.pubIdNote.className = "hint pub-id-update"; }
-  else { els.pubIdNote.textContent = "＋ Новая книга — такого id в реестре нет"; els.pubIdNote.className = "hint pub-id-new"; }
+    els.pubIdNote.textContent = "↻ Обновление записи «" + t + "» (метаданные подтянуты)"; els.pubIdNote.className = "hint pub-id-update"; }
+  else { els.pubIdNote.textContent = "＋ Новая запись — такого id в реестре нет"; els.pubIdNote.className = "hint pub-id-new"; }
+}
+/* ── Тип записи: книга или статья (SPEC читалки 3.6) ──
+   Читалка показывает книги на полке, а статьи — лентой с временем чтения и датой, и
+   открывает статью одной страницей. Тип — поле "kind" записи реестра; нет поля — книга.
+   Счёт слов и догадка о типе — в общем ядре contract.js (тем же кодом считает
+   tools/gen-meta.js читалки), здесь только вызовы. */
+function pubToday(){ const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+// прочитать текстовый файл по пути [seg…] внутри dirHandle (null, если его нет)
+async function pubReadText(dirHandle, segs){
+  try{
+    let dir = dirHandle;
+    for(const seg of segs.slice(0, -1)) dir = await dir.getDirectoryHandle(seg);
+    const fh = await dir.getFileHandle(segs[segs.length-1]);
+    return await (await fh.getFile()).text();
+  }catch{ return null; }
+}
+/* Мерка для догадки: сколько слов и есть ли деление на части. Меряем перевод (его и
+   читают), а где перевода нет — оригинал. Это только значение по умолчанию в форме:
+   в реестр идёт счёт по файлам, записанным при публикации (см. runPublish). */
+async function pubMeasure(){
+  const chapters = [], texts = {};
+  for(const b of state.blocks){
+    if(b.header){ chapters.push({ header: true }); continue; }
+    const file = b.label + ".md";
+    chapters.push({ file });
+    try{
+      if(b.trHandle){
+        const p = splitFrontmatter(await readFile(b.trHandle));
+        texts[file] = pubConvert(p.body.replace(/^\n+/, "").replace(/\s+$/, ""), { dropArabic: true }).content;
+      } else if(b.srcHandle){
+        texts[file] = pubConvert(await readFile(b.srcHandle), { dropArabic: false }).content;
+      }
+    }catch{ /* нечитаемый раздел в мерку не идёт — догадка от этого не ломается */ }
+  }
+  const manifest = { chapters };
+  const counts = window.Contract.shelfCounts(manifest, texts);
+  return { counts, groups: chapters.some(c => c.header), kind: window.Contract.guessKind(manifest, counts) };
+}
+/* Выставить тип и дату в форме. У записи, которая уже есть в реестре, — её собственные;
+   у новой — догадка. Что автор поменял сам (kindTouched, dateTouched), не перебиваем:
+   его выбор важнее и догадки, и реестра. */
+function pubSyncKind(){
+  if(!pubCtx || !els.pubKind) return;
+  const id = els.pubId.value.trim();
+  const prev = id && pubCtx.idx.books.find(x => x.id === id);
+  const m = pubCtx.measure;
+  if(!pubCtx.kindTouched) els.pubKind.value = prev ? (prev.kind === "article" ? "article" : "book") : ((m && m.kind) || "book");
+  if(!pubCtx.dateTouched) els.pubDate.value = (prev && prev.date) || pubToday();
+  const article = els.pubKind.value === "article";
+  els.pubDateWrap.hidden = !article;
+  const size = m ? `${m.counts.words.toLocaleString("ru")} слов, ~${window.Contract.readMinutes(m.counts.words)} мин чтения` + (m.groups ? ", есть части" : ", частей нет") : "";
+  const what = article ? "статья" : "книга";
+  // выбор автора важнее реестра, но смену типа у опубликованной записи говорим прямо:
+  // молча превратить статью в книгу одним щелчком в форме было бы подвохом
+  const was = prev ? (prev.kind === "article" ? "статья" : "книга") : "";
+  const changes = !!was && was !== what;
+  els.pubKindNote.className = "hint" + (changes ? " pub-kind-warn" : "");
+  els.pubKindNote.textContent =
+    changes ? `выбрано вручную: ${what} — в реестре эта запись сейчас ${was}, тип поменяется` :
+    pubCtx.kindTouched ? `выбрано вручную: ${what}` + (size ? ` · ${size}` : "") :
+    prev ? `как в реестре: ${what}` + (size ? ` · ${size}` : "") :
+    `догадка: ${what}` + (size ? ` — ${size}` : "") + ". Можно поменять";
 }
 // Шаг 1: выбрать папку books/ читалки, подтянуть реестр и открыть форму публикации
 async function publishToLibrary(){
@@ -1925,7 +2002,7 @@ async function publishToLibrary(){
   if(!idx || !Array.isArray(idx.books)) idx = { title: idx && idx.title || "Библиотека", books: Array.isArray(idx && idx.books) ? idx.books : [] };
   pubCtx = { booksDir, idx };
   // подсказка-страховка: видно, та ли это папка (сколько книг уже в реестре)
-  els.pubFolderNote.textContent = `Папка «${booksDir.name}» · книг в реестре: ${idx.books.length}` +
+  els.pubFolderNote.textContent = `Папка «${booksDir.name}» · записей в реестре: ${idx.books.length}` +
     (idx.books.length ? ` (${idx.books.map(b => b.id).join(", ")})` : " — пусто, это точно папка books/ читалки?");
   // дерево разделов читалки → опции селекта (значение = id узла, текст = путь имён)
   const tax = await pubReadJSON(booksDir, ["taxonomy.json"]);
@@ -1950,6 +2027,10 @@ async function publishToLibrary(){
   els.pubId.value = (remembered && idx.books.some(b => b.id === remembered)) ? remembered : "";
   updatePubIdNote();
   if(els.pubId.value) await pubPrefillById();
+  // тип и дата: по записи реестра либо догадка по объёму и строению текста
+  pubCtx.kindTouched = false; pubCtx.dateTouched = false;
+  pubCtx.measure = await pubMeasure();
+  pubSyncKind();
   els.pubModal.hidden = false; els.pubId.focus();
 }
 // при вводе id, совпадающего с существующей книгой — подтянуть её метаданные
@@ -1990,6 +2071,9 @@ async function runPublish(){
   const genre = els.pubGenre.value.split(",").map(s => s.trim()).filter(Boolean);
   const coverFile = els.pubCover.files[0] || null;
   const titleRu = els.pubTitle.value.trim();
+  const kind = els.pubKind.value === "article" ? "article" : "book";
+  const date = els.pubDate.value;   // ГГГГ-ММ-ДД; нужна только статье
+  if(kind === "article" && !/^\d{4}-\d{2}-\d{2}$/.test(date)){ toast("Укажите дату публикации статьи", true); els.pubDate.focus(); return; }
   // «только готовые»: берём лишь разделы со статусом verified (обёртки-группы всегда)
   const blocks = els.pubVerifiedOnly.checked ? state.blocks.filter(b => b.header || b.status === "verified") : state.blocks;
   if(!blocks.length){ toast("Нет разделов со статусом verified — снимите галочку или доведите разделы", true); return; }
@@ -2081,6 +2165,23 @@ async function runPublish(){
     if(els.pubReview.value) entry.review = els.pubReview.value;
     if(els.pubProgress.value) entry.progress = els.pubProgress.value;
     if(coverPath) entry.cover = coverPath;
+    // тип записи: статье — "kind" и дата; у книги поля нет (так принято в реестре)
+    if(kind === "article"){ entry.kind = "article"; entry.date = date; }
+    else delete entry.kind;
+    /* Сведения для полки (главы, слова → время чтения, у статьи — копия аннотации):
+       тем же счётом, что tools/gen-meta.js читалки, и по тому же входу — по файлам,
+       которые ЛЕЖАТ в books/<id>/ после записи, а не по тому, что держим в памяти.
+       Иначе раздел, не вошедший в эту публикацию, но оставшийся на диске, дал бы другое
+       число, и tools/doctor.js читалки объявил бы запись устаревшей. */
+    const readLang = window.Contract.readingLang(book), texts = {};
+    for(const ch of chapters){
+      if(!ch.file) continue;
+      const t = await pubReadText(booksDir, [id, readLang, ch.file]);
+      if(t != null) texts[ch.file] = t;
+    }
+    const meta = window.Contract.shelfMeta(entry, book, texts);
+    entry.counts = meta.counts;
+    if(meta.description !== undefined) entry.description = meta.description; else delete entry.description;
     idx.books = idx.books.filter(x => x.id !== id);
     idx.books.push(entry);
     await pubWrite(booksDir, ["index.json"], JSON.stringify(idx, null, 2) + "\n");
@@ -2088,7 +2189,9 @@ async function runPublish(){
     try{ localStorage.setItem(pubMemKey(), id); }catch{}   // запомнить id для этой статьи
     els.pubModal.hidden = true; pubCtx = null;
     const media = await pubCopyMedia(booksDir, id);   // иллюстрации ![](media/…)
-    const head = `Опубликовано «${id}»: ${chapters.length} глав${media ? `, картинок ${media}` : ""}`;
+    const head = (kind === "article"
+      ? `Опубликовано «${id}» — статья: разделов ${meta.counts.chapters}, читать ~${window.Contract.readMinutes(meta.counts.words)} мин`
+      : `Опубликовано «${id}»: ${chapters.length} глав`) + (media ? `, картинок ${media}` : "");
     if(mismatches.length) for(const m of mismatches) console.warn("паритет: " + m);
     for(const h of pubHints) console.warn("подсказка: " + h);
     if(pubHints.length){
@@ -7090,8 +7193,10 @@ function closePublish(){ els.pubModal.hidden = true; pubCtx = null; }
 els.pubCancel.addEventListener("click", closePublish);
 // НЕ закрываем форму публикации по клику мимо неё (легко промахнуться и потерять
 // заполненное) — только «Отмена» или Escape. Клик по фону гасим.
-els.pubId.addEventListener("input", () => { updatePubIdNote(); });
-els.pubId.addEventListener("change", () => { pubPrefillById(); updatePubIdNote(); });
+els.pubId.addEventListener("input", () => { updatePubIdNote(); pubSyncKind(); });
+els.pubId.addEventListener("change", () => { pubPrefillById(); updatePubIdNote(); pubSyncKind(); });
+els.pubKind.addEventListener("change", () => { if(pubCtx) pubCtx.kindTouched = true; pubSyncKind(); });
+els.pubDate.addEventListener("input", () => { if(pubCtx) pubCtx.dateTouched = true; });
 els.pubGo.addEventListener("click", runPublish);
 
 // настройки
