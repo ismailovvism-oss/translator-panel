@@ -91,6 +91,7 @@ const variantOf=t=>t.replace('основа религии.','основа вер
   assert.match(kept.v,/Иман — это слова и деяния\.\[\^1\]/);assert.match(kept.v,/<!-- why:/,'service lines of the variant stay');
   assert.equal(kept.count,'Отличий: 4');
   // «Принять все»: с подтверждением, без мест с пометкой, одной правкой и с сохранением проверенности.
+  await page.evaluate(()=>{window.inputs=0;alignmentSlot('translation').editor.addEventListener('input',()=>window.inputs++);});
   await bar.locator('button.vdiff-all').click();
   assert.equal(dialogs.length,1);assert.match(dialogs[0],/Принять 2 отличия из варианта «слой 1» в перевод\?/);assert.match(dialogs[0],/Ещё 2 — с пометкой \(цифры, арабский текст\)/);
   const all=await page.evaluate(()=>{const t=alignmentSlot('translation');return {text:t.editor.value,reviewed:reviewCatalogue().entries.map(p=>p.reviewed),
@@ -100,6 +101,11 @@ const variantOf=t=>t.replace('основа религии.','основа вер
   assert.equal((all.text.match(/<!-- s00\d -->/g)||[]).length,4,'anchors untouched');
   assert.deepEqual(all.reviewed,[true,true,true,true],'s002 references the changed footnote and stays reviewed');
   assert.deepEqual(all.left,['абзац s003','абзац s004']);
+  // Правка многострочная (от отметки s002 до определения сноски в конце), а окно узнаёт о ней
+  // одним событием input. Chrome шлёт их по строке, и окно перерисовывалось сотни раз (14 с).
+  const span=(a,b)=>{let p=0,s=0;while(p<a.length&&a[p]===b[p])p++;while(s<a.length-p&&s<b.length-p&&a[a.length-1-s]===b[b.length-1-s])s++;return b.slice(p,b.length-s);};
+  assert.match(span(beforeAccept,all.text),/\n/,'the accept-all edit spans several lines');
+  assert.equal(await page.evaluate(()=>window.inputs),1,'one input event per edit, not one per inserted line');
   await page.keyboard.press('Control+z');
   assert.equal(await page.evaluate(()=>alignmentSlot('translation').editor.value),beforeAccept,'one undo step for accept all');
   await page.keyboard.press('Control+y');

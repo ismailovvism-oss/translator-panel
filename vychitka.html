@@ -8186,7 +8186,17 @@ function replaceEditorRange(slot,start,end,text){
   // execCommand мог бы вставить ответ в другое, оставшееся активным окно.
   if(document.activeElement!==ed){toast("Нужное окно скрыто или закрыто. Откройте его и повторите вставку.",true);return false;}
   ed.setSelectionRange(start,end);
-  if(!document.execCommand(text ? "insertText" : "delete",false,text)){
+  // Многострочный текст Chrome вставляет по строкам и на каждую строку и каждый перенос
+  // шлёт своё событие input: правка на 120 строк перерисовывала окно 240 раз — «Принять»
+  // у сноски ждал 14 секунд. Промежуточные события глушим, после вставки шлём одно, уже
+  // со всем текстом. Отмена от этого не меняется: Ctrl+Z — по-прежнему один шаг.
+  let heard=0;const hush=e=>{if(e.target===ed){heard++;e.stopImmediatePropagation();}};
+  window.addEventListener("input",hush,true);
+  let ok;
+  try{ok=document.execCommand(text ? "insertText" : "delete",false,text);}
+  finally{window.removeEventListener("input",hush,true);}
+  if(heard)ed.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:text?"insertText":"deleteContentBackward"}));
+  if(!ok){
     toast("Браузер не смог вставить текст. Скопируйте его вручную.",true);return false;
   }
   return true;
